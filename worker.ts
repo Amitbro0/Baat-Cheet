@@ -1,0 +1,1524 @@
+/// <reference types="@cloudflare/workers-types" />
+import { DurableObject } from 'cloudflare:workers';
+import type {
+  UserProfile,
+  Conversation,
+  ChatMessage,
+  CallRecord,
+  StatusPost,
+} from './src/types.ts';
+
+export interface Env {
+  ASSETS: Fetcher;
+  BAATCHEET_HUB: DurableObjectNamespace<BaatCheetHub>;
+}
+
+interface StoreData {
+  users: Record<string, UserProfile>;
+  conversations: Record<string, Conversation>;
+  messages: Record<string, ChatMessage[]>;
+  calls: CallRecord[];
+  statuses: StatusPost[];
+}
+
+interface WsAttachment {
+  userId: string | null;
+}
+
+const AVATAR_COLORS = [
+  '#00A884',
+  '#027EB5',
+  '#7C3AED',
+  '#D97706',
+  '#DC2626',
+  '#0F766E',
+  '#2563EB',
+  '#BE185D',
+];
+
+function randomInt(min: number, max: number): number {
+  const range = max - min;
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return min + (buf[0] % range);
+}
+
+function randomHex(bytesLen: number): string {
+  const buf = new Uint8Array(bytesLen);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function generateShortCode(prefix: string): string {
+  return `${prefix}-${randomInt(1000, 9999)}`;
+}
+
+function normalizeHandle(raw: string): string {
+  return raw.trim().replace(/^@+/, '').replace(/\s+/g, '').slice(0, 30);
+}
+
+function formatDisplayCode(handle: string): string {
+  if (/^\+?\d{7,15}$/.test(handle)) return handle;
+  return `@${handle}`;
+}
+
+function getDmConversationId(idA: string, idB: string): string {
+  if (idA === idB) return `self:${idA}`;
+  const [first, second] = [idA, idB].sort();
+  return `dm:${first}:${second}`;
+}
+
+export class BaatCheetHub extends DurableObject<Env> {
+  private store: StoreData = {
+    users: {},
+    conversations: {},
+    messages: {},
+    calls: [],
+    statuses: [],
+  };
+  private activeCalls = new Map<string, CallRecord>();
+  private initialized = false;
+
+  private ensureInit() {
+    if (this.initialized) return;
+    this.ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS kv_store (k TEXT PRIMARY KEY, v TEXT NOT NULL)'
+    );
+
+    const loadKey = <T>(key: string, fallback: T): T => {
+      const rows = this.ctx.storage.sql
+        .exec<{ v: string }>('SELECT v FROM kv_store WHERE k = ?', key)
+        .toArray();
+      if (rows.length === 0) return fallback;
+      try {
+        return JSON.parse(rows[0].v) as T;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const users = loadKey<Record<string, UserProfile>>('users', {});
+    for (const user of Object.values(users)) {
+      user.online = this.isUserOnline(user.id);
+      if (!user.handle) {
+        user.handle = normalizeHandle(user.name) || user.code;
+      }
+    }
+
+    const conversations = loadKey<Record<string, Conversation>>('conversations', {});
+    const messages: Record<string, ChatMessage[]> = {};
+    const msgRows = this.ctx.storage.sql
+      .exec<{ k: string; v: string }>("SELECT k, v FROM kv_store WHERE k LIKE 'msg:%'")
+      .toArray();
+    for (const row of msgRows) {
+      const convId = row.k.slice(4);
+      try {
+        messages[convId] = JSON.parse(row.v) as ChatMessage[];
+      } catch {
+        messages[convId] = [];
+      }
+    }
+
+    const calls = loadKey<CallRecord[]>('calls', []);
+    const now = Date.now();
+    const statuses = loadKey<StatusPost[]>('statuses', []).filter((s) => s.expiresAt > now);
+    const activeCallList = loadKey<CallRecord[]>('activeCalls', []);
+    this.activeCalls = new Map(activeCallList.map((c) => [c.id, c]));
+
+    this.store = { users, conversations, messages, calls, statuses };
+    this.initialized = true;
+  }
+
+  private saveKey(key: string, value: unknown) {
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO kv_store (k, v) VALUES (?, ?)',
+      key,
+      JSON.stringify(value)
+    );
+  }
+
+  private deleteKey(key: string) {
+    this.ctx.storage.sql.exec('DELETE FROM kv_store WHERE k = ?', key);
+  }
+
+  private saveUsers() {
+    this.saveKey('users', this.store.users);
+  }
+
+  private saveConversations() {
+    this.saveKey('conversations', this.store.conversations);
+  }
+
+  private saveMessages(convId: string) {
+    const list = this.store.messages[convId];
+    if (list) {
+      this.saveKey(`msg:${convId}`, list);
+    } else {
+      this.deleteKey(`msg:${convId}`);
+    }
+  }
+
+  private saveCalls() {
+    this.saveKey('calls', this.store.calls);
+  }
+
+  private saveStatuses() {
+    this.saveKey('statuses', this.store.statuses);
+  }
+
+  private saveActiveCalls() {
+    this.saveKey('activeCalls', Array.from(this.activeCalls.values()));
+  }
+
+  private getWsUserId(ws: WebSocket): string | null {
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    return att?.userId ?? null;
+  }
+
+  private isUserOnline(userId: string): boolean {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (this.getWsUserId(ws) === userId && ws.readyState === WebSocket.OPEN) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private sendToUser(userId: string, event: string, payload: unknown) {
+    const serialized = JSON.stringify({ event, payload });
+    for (const ws of this.ctx.getWebSockets()) {
+      if (this.getWsUserId(ws) === userId && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(serialized);
+        } catch {
+          // Ignore closed socket
+        }
+      }
+    }
+  }
+
+  private broadcastAll(event: string, payload: unknown, excludeUserId?: string) {
+    const serialized = JSON.stringify({ event, payload });
+    for (const ws of this.ctx.getWebSockets()) {
+      const uid = this.getWsUserId(ws);
+      if (!uid || (excludeUserId && uid === excludeUserId)) continue;
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(serialized);
+        } catch {
+          // Ignore closed socket
+        }
+      }
+    }
+  }
+
+  private getUserConversations(userId: string): Conversation[] {
+    const user = this.store.users[userId];
+    const hiddenConvs = new Set(user?.hiddenConvIds || []);
+    return Object.values(this.store.conversations)
+      .filter((c) => c.memberIds.includes(userId) && !hiddenConvs.has(c.id))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  private getMessagesForUser(userId: string): Record<string, ChatMessage[]> {
+    const result: Record<string, ChatMessage[]> = {};
+    for (const conv of this.getUserConversations(userId)) {
+      const clearedAt = conv.clearedAt?.[userId] || 0;
+      result[conv.id] = (this.store.messages[conv.id] || []).filter(
+        (m) => m.createdAt > clearedAt && !(m.deletedFor || []).includes(userId)
+      );
+    }
+    return result;
+  }
+
+  private getCallsForUser(userId: string): CallRecord[] {
+    return this.store.calls
+      .filter((c) => c.callerId === userId || c.calleeIds.includes(userId))
+      .slice(-100)
+      .reverse();
+  }
+
+  private getActiveStatuses(): StatusPost[] {
+    const now = Date.now();
+    const filtered = this.store.statuses.filter((s) => s.expiresAt > now);
+    if (filtered.length !== this.store.statuses.length) {
+      this.store.statuses = filtered;
+      this.saveStatuses();
+    }
+    return this.store.statuses;
+  }
+
+  private ensureUniqueCode(prefix: string, existingCodes: Set<string>): string {
+    for (let i = 0; i < 30; i++) {
+      const code = generateShortCode(prefix);
+      if (!existingCodes.has(code)) return code;
+    }
+    return `${prefix}-${randomHex(3).toUpperCase()}`;
+  }
+
+  private ensureUniqueHandle(baseRaw: string, excludeUserId?: string): string {
+    const base = normalizeHandle(baseRaw).toLowerCase() || `user${randomInt(100, 999)}`;
+    const taken = new Set(
+      Object.values(this.store.users)
+        .filter((u) => u.id !== excludeUserId)
+        .map((u) => u.handle.toLowerCase())
+    );
+    if (!taken.has(base)) return base;
+    for (let i = 0; i < 30; i++) {
+      const candidate = `${base}${randomInt(10, 999)}`;
+      if (!taken.has(candidate)) return candidate;
+    }
+    return `${base}_${randomHex(2)}`;
+  }
+
+  private findUserByHandleOrCode(queryRaw: string): UserProfile | undefined {
+    const cleaned = normalizeHandle(queryRaw).toLowerCase();
+    const rawUpper = queryRaw.trim().toUpperCase();
+    return Object.values(this.store.users).find(
+      (u) =>
+        u.handle.toLowerCase() === cleaned ||
+        u.code.toUpperCase() === rawUpper ||
+        u.code.replace(/^@/, '').toLowerCase() === cleaned
+    );
+  }
+
+  private appendCallLogMessage(call: CallRecord) {
+    const conv = this.store.conversations[call.conversationId];
+    if (!conv) return;
+    const caller = this.store.users[call.callerId];
+    const msgId = `callmsg_${call.id}`;
+    const list = this.store.messages[conv.id] || [];
+    if (list.some((m) => m.id === msgId)) return;
+
+    const statusMap: Record<CallRecord['status'], 'completed' | 'missed' | 'declined' | 'cancelled'> = {
+      ringing: 'missed',
+      active: 'completed',
+      completed: 'completed',
+      missed: 'missed',
+      declined: 'declined',
+      cancelled: 'cancelled',
+    };
+
+    const msg: ChatMessage = {
+      id: msgId,
+      conversationId: conv.id,
+      senderId: call.callerId,
+      senderName: caller?.name || 'User',
+      kind: 'call',
+      callMeta: {
+        callId: call.id,
+        callType: call.callType,
+        status: statusMap[call.status],
+        durationSec: call.durationSec,
+      },
+      deliveredTo: [...conv.memberIds],
+      readBy: [call.callerId],
+      createdAt: call.endedAt || Date.now(),
+    };
+
+    list.push(msg);
+    if (list.length > 500) list.splice(0, list.length - 500);
+    this.store.messages[conv.id] = list;
+    conv.updatedAt = msg.createdAt;
+
+    this.store.calls.push(call);
+    if (this.store.calls.length > 500) this.store.calls.splice(0, this.store.calls.length - 500);
+
+    this.saveMessages(conv.id);
+    this.saveConversations();
+    this.saveCalls();
+
+    for (const memberId of conv.memberIds) {
+      this.sendToUser(memberId, 'msg:new', { message: msg });
+      this.sendToUser(memberId, 'call:logged', { call });
+    }
+  }
+
+  private isBlockedBetween(userA: string, userB: string): boolean {
+    const a = this.store.users[userA];
+    const b = this.store.users[userB];
+    return Boolean(a?.blockedUserIds?.includes(userB) || b?.blockedUserIds?.includes(userA));
+  }
+
+  private permanentlyDeleteUser(targetUserId: string) {
+    if (!this.store.users[targetUserId]) return;
+    delete this.store.users[targetUserId];
+
+    for (const ws of this.ctx.getWebSockets()) {
+      if (this.getWsUserId(ws) === targetUserId) {
+        try {
+          ws.send(JSON.stringify({ event: 'account:deleted', payload: { userId: targetUserId } }));
+          ws.serializeAttachment({ userId: null });
+          ws.close(1000, 'Account deleted');
+        } catch {
+          // Ignore
+        }
+      }
+    }
+
+    for (const [convId, conv] of Object.entries(this.store.conversations)) {
+      if (!conv.memberIds.includes(targetUserId)) continue;
+      if (conv.type === 'self' || conv.type === 'dm') {
+        delete this.store.conversations[convId];
+        delete this.store.messages[convId];
+        this.saveMessages(convId);
+      } else if (conv.type === 'group') {
+        conv.memberIds = conv.memberIds.filter((id) => id !== targetUserId);
+        if (conv.adminId === targetUserId) {
+          conv.adminId = conv.memberIds[0];
+        }
+        if (conv.memberIds.length === 0) {
+          delete this.store.conversations[convId];
+          delete this.store.messages[convId];
+          this.saveMessages(convId);
+        } else {
+          for (const memberId of conv.memberIds) {
+            this.sendToUser(memberId, 'conv:updated', { conversation: conv });
+          }
+        }
+      }
+    }
+
+    this.store.statuses = this.store.statuses.filter((s) => s.userId !== targetUserId);
+    this.saveUsers();
+    this.saveConversations();
+    this.saveStatuses();
+    this.broadcastAll('user:deleted', { userId: targetUserId });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    this.ensureInit();
+    const url = new URL(request.url);
+
+    if (url.pathname === '/api/health') {
+      return Response.json({
+        ok: true,
+        runtime: 'cloudflare-workers',
+        usersCount: Object.keys(this.store.users).length,
+      });
+    }
+
+    if (url.pathname === '/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket upgrade', { status: 426 });
+      }
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({ userId: null } satisfies WsAttachment);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    this.ensureInit();
+    const rawText = typeof message === 'string' ? message : new TextDecoder().decode(message);
+
+    let parsed: { event: string; payload?: Record<string, unknown> };
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return;
+    }
+
+    const { event, payload = {} } = parsed;
+    let currentUserId = this.getWsUserId(ws);
+
+    if (event === 'auth:register') {
+      const requestedId =
+        typeof payload.userId === 'string' && payload.userId.trim()
+          ? payload.userId.trim()
+          : crypto.randomUUID();
+      const name =
+        typeof payload.name === 'string' && payload.name.trim()
+          ? payload.name.trim().slice(0, 40)
+          : 'Guest';
+      const about =
+        typeof payload.about === 'string' && payload.about.trim()
+          ? payload.about.trim().slice(0, 120)
+          : 'Hey there! I am using BaatCheet.';
+      const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl : undefined;
+      const avatarColor =
+        typeof payload.avatarColor === 'string'
+          ? payload.avatarColor
+          : AVATAR_COLORS[Math.abs(requestedId.charCodeAt(0)) % AVATAR_COLORS.length];
+
+      const existingUser = this.store.users[requestedId];
+      const rawHandle = typeof payload.handle === 'string' ? normalizeHandle(payload.handle) : '';
+
+      if (rawHandle) {
+        const collision = Object.values(this.store.users).find(
+          (u) => u.id !== requestedId && u.handle.toLowerCase() === rawHandle.toLowerCase()
+        );
+        if (collision) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: {
+                message: `Username or number "${formatDisplayCode(rawHandle)}" is already taken. Try another one.`,
+              },
+            })
+          );
+          return;
+        }
+      }
+
+      const resolvedHandle = rawHandle
+        ? rawHandle
+        : existingUser?.handle || this.ensureUniqueHandle(name, requestedId);
+      const resolvedCode = formatDisplayCode(resolvedHandle);
+
+      const user: UserProfile = existingUser
+        ? {
+            ...existingUser,
+            name,
+            handle: resolvedHandle,
+            code: resolvedCode,
+            about: payload.about !== undefined ? about : existingUser.about,
+            avatarUrl: payload.avatarUrl !== undefined ? avatarUrl : existingUser.avatarUrl,
+            avatarColor: payload.avatarColor !== undefined ? avatarColor : existingUser.avatarColor,
+            online: true,
+            lastSeen: Date.now(),
+          }
+        : {
+            id: requestedId,
+            handle: resolvedHandle,
+            code: resolvedCode,
+            name,
+            about,
+            avatarUrl,
+            avatarColor,
+            online: true,
+            lastSeen: Date.now(),
+            blockedUserIds: [],
+            hiddenContactIds: [],
+            hiddenConvIds: [],
+          };
+
+      this.store.users[user.id] = user;
+      currentUserId = user.id;
+      ws.serializeAttachment({ userId: user.id } satisfies WsAttachment);
+
+      const selfId = `self:${user.id}`;
+      let convsChanged = false;
+      if (!this.store.conversations[selfId]) {
+        this.store.conversations[selfId] = {
+          id: selfId,
+          type: 'self',
+          name: 'Saved Messages',
+          memberIds: [user.id],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        this.store.messages[selfId] = [];
+        this.saveMessages(selfId);
+        convsChanged = true;
+      }
+
+      for (const conv of this.getUserConversations(user.id)) {
+        const msgs = this.store.messages[conv.id] || [];
+        let updated = false;
+        for (const m of msgs) {
+          if (!m.deliveredTo.includes(user.id)) {
+            m.deliveredTo.push(user.id);
+            updated = true;
+            this.sendToUser(m.senderId, 'msg:status', {
+              conversationId: conv.id,
+              messageIds: [m.id],
+              deliveredBy: user.id,
+            });
+          }
+        }
+        if (updated) this.saveMessages(conv.id);
+      }
+
+      this.saveUsers();
+      if (convsChanged) this.saveConversations();
+
+      ws.send(
+        JSON.stringify({
+          event: 'auth:ready',
+          payload: {
+            user,
+            users: Object.values(this.store.users),
+            conversations: this.getUserConversations(user.id),
+            messagesByConv: this.getMessagesForUser(user.id),
+            calls: this.getCallsForUser(user.id),
+            statuses: this.getActiveStatuses(),
+          },
+        })
+      );
+
+      this.broadcastAll('user:updated', { user }, user.id);
+      return;
+    }
+
+    if (!currentUserId) return;
+    const me = this.store.users[currentUserId];
+    if (!me) return;
+
+    if (event === 'profile:update') {
+      if (typeof payload.handle === 'string') {
+        const nextHandle = normalizeHandle(payload.handle);
+        if (nextHandle.length >= 3) {
+          const collision = Object.values(this.store.users).find(
+            (u) => u.id !== currentUserId && u.handle.toLowerCase() === nextHandle.toLowerCase()
+          );
+          if (collision) {
+            this.sendToUser(currentUserId, 'profile:error', {
+              message: `"${formatDisplayCode(nextHandle)}" is already in use.`,
+            });
+            return;
+          }
+          me.handle = nextHandle;
+          me.code = formatDisplayCode(nextHandle);
+        }
+      }
+      if (typeof payload.name === 'string' && payload.name.trim()) {
+        me.name = payload.name.trim().slice(0, 40);
+      }
+      if (typeof payload.about === 'string') {
+        me.about = payload.about.trim().slice(0, 120) || 'Hey there! I am using BaatCheet.';
+      }
+      if (payload.avatarUrl !== undefined) {
+        me.avatarUrl = typeof payload.avatarUrl === 'string' && payload.avatarUrl ? payload.avatarUrl : undefined;
+      }
+      if (typeof payload.avatarColor === 'string') {
+        me.avatarColor = payload.avatarColor;
+      }
+      this.saveUsers();
+      this.broadcastAll('user:updated', { user: me });
+      this.sendToUser(currentUserId, 'profile:saved', { user: me });
+      return;
+    }
+
+    if (event === 'account:delete') {
+      this.permanentlyDeleteUser(currentUserId);
+      return;
+    }
+
+    if (event === 'contact:remove') {
+      const targetUserId = String(payload.targetUserId || '');
+      const mode = String(payload.mode || 'hide');
+      if (!targetUserId || targetUserId === currentUserId) return;
+      const target = this.store.users[targetUserId];
+      if (!target) return;
+
+      if (mode === 'delete-extra') {
+        if (this.isUserOnline(targetUserId)) {
+          this.sendToUser(currentUserId, 'action:error', {
+            message: `${target.name} is currently online. You can remove them from your list or block them instead.`,
+          });
+          return;
+        }
+        this.permanentlyDeleteUser(targetUserId);
+        return;
+      }
+
+      me.hiddenContactIds = Array.from(new Set([...(me.hiddenContactIds || []), targetUserId]));
+      const dmId = getDmConversationId(currentUserId, targetUserId);
+      me.hiddenConvIds = Array.from(new Set([...(me.hiddenConvIds || []), dmId]));
+      const dmConv = this.store.conversations[dmId];
+      if (dmConv) {
+        dmConv.clearedAt = dmConv.clearedAt || {};
+        dmConv.clearedAt[currentUserId] = Date.now();
+        this.saveConversations();
+      }
+
+      if (mode === 'block') {
+        me.blockedUserIds = Array.from(new Set([...(me.blockedUserIds || []), targetUserId]));
+      }
+
+      this.saveUsers();
+      this.sendToUser(currentUserId, 'user:updated', { user: me });
+      this.sendToUser(currentUserId, 'conv:removed', { conversationId: dmId });
+      return;
+    }
+
+    if (event === 'user:toggle-block') {
+      const targetUserId = String(payload.targetUserId || '');
+      if (!targetUserId || targetUserId === currentUserId || !this.store.users[targetUserId]) return;
+      const currentBlocked = new Set(me.blockedUserIds || []);
+      if (currentBlocked.has(targetUserId)) {
+        currentBlocked.delete(targetUserId);
+      } else {
+        currentBlocked.add(targetUserId);
+      }
+      me.blockedUserIds = Array.from(currentBlocked);
+      this.saveUsers();
+      this.sendToUser(currentUserId, 'user:updated', { user: me });
+      return;
+    }
+
+    if (event === 'conv:open-dm') {
+      const targetUserId = String(payload.targetUserId || '');
+      if (!this.store.users[targetUserId]) return;
+
+      me.hiddenContactIds = (me.hiddenContactIds || []).filter((id) => id !== targetUserId);
+      const convId = getDmConversationId(currentUserId, targetUserId);
+      me.hiddenConvIds = (me.hiddenConvIds || []).filter((id) => id !== convId);
+
+      let conv = this.store.conversations[convId];
+      if (!conv) {
+        conv = {
+          id: convId,
+          type: targetUserId === currentUserId ? 'self' : 'dm',
+          name: targetUserId === currentUserId ? 'Saved Messages' : undefined,
+          memberIds: targetUserId === currentUserId ? [currentUserId] : [currentUserId, targetUserId],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        this.store.conversations[convId] = conv;
+        this.store.messages[convId] = [];
+        this.saveConversations();
+        this.saveMessages(convId);
+      }
+      this.saveUsers();
+      this.sendToUser(currentUserId, 'user:updated', { user: me });
+
+      for (const memberId of conv.memberIds) {
+        const member = this.store.users[memberId];
+        if (memberId !== currentUserId && member?.hiddenConvIds?.includes(convId)) continue;
+        const clearedAt = conv.clearedAt?.[memberId] || 0;
+        const visibleMsgs = (this.store.messages[conv.id] || []).filter(
+          (m) => m.createdAt > clearedAt && !(m.deletedFor || []).includes(memberId)
+        );
+        this.sendToUser(memberId, 'conv:created', {
+          conversation: conv,
+          messages: visibleMsgs,
+        });
+      }
+      return;
+    }
+
+    if (event === 'conv:create-group') {
+      const name =
+        typeof payload.name === 'string' && payload.name.trim()
+          ? payload.name.trim().slice(0, 50)
+          : 'New Group';
+      const rawMembers = Array.isArray(payload.memberIds) ? payload.memberIds.map(String) : [];
+      const memberSet = new Set<string>([
+        currentUserId,
+        ...rawMembers.filter((id) => Boolean(this.store.users[id])),
+      ]);
+      const existingGroupCodes = new Set(
+        Object.values(this.store.conversations)
+          .map((c) => c.groupCode)
+          .filter((x): x is string => Boolean(x))
+      );
+
+      const conv: Conversation = {
+        id: `grp:${crypto.randomUUID()}`,
+        type: 'group',
+        name,
+        groupCode: this.ensureUniqueCode('GRP', existingGroupCodes),
+        adminId: currentUserId,
+        memberIds: Array.from(memberSet),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      this.store.conversations[conv.id] = conv;
+      this.store.messages[conv.id] = [];
+      this.saveConversations();
+      this.saveMessages(conv.id);
+
+      for (const memberId of conv.memberIds) {
+        this.sendToUser(memberId, 'conv:created', {
+          conversation: conv,
+          messages: [],
+        });
+      }
+      return;
+    }
+
+    if (event === 'conv:join-by-code') {
+      const rawCode = String(payload.code || '').trim();
+      if (!rawCode) return;
+
+      const targetUser = this.findUserByHandleOrCode(rawCode);
+      if (targetUser) {
+        me.hiddenContactIds = (me.hiddenContactIds || []).filter((id) => id !== targetUser.id);
+        const convId = getDmConversationId(currentUserId, targetUser.id);
+        me.hiddenConvIds = (me.hiddenConvIds || []).filter((id) => id !== convId);
+
+        let conv = this.store.conversations[convId];
+        if (!conv) {
+          conv = {
+            id: convId,
+            type: targetUser.id === currentUserId ? 'self' : 'dm',
+            name: targetUser.id === currentUserId ? 'Saved Messages' : undefined,
+            memberIds: targetUser.id === currentUserId ? [currentUserId] : [currentUserId, targetUser.id],
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          };
+          this.store.conversations[convId] = conv;
+          this.store.messages[convId] = [];
+          this.saveConversations();
+          this.saveMessages(convId);
+        }
+        this.saveUsers();
+        this.sendToUser(currentUserId, 'user:updated', { user: me });
+
+        for (const memberId of conv.memberIds) {
+          const clearedAt = conv.clearedAt?.[memberId] || 0;
+          const visibleMsgs = (this.store.messages[conv.id] || []).filter(
+            (m) => m.createdAt > clearedAt && !(m.deletedFor || []).includes(memberId)
+          );
+          this.sendToUser(memberId, 'conv:created', {
+            conversation: conv,
+            messages: visibleMsgs,
+          });
+        }
+        this.sendToUser(currentUserId, 'conv:join-result', { ok: true, conversationId: conv.id });
+        return;
+      }
+
+      const group = Object.values(this.store.conversations).find(
+        (c) => c.type === 'group' && c.groupCode?.toUpperCase() === rawCode.toUpperCase()
+      );
+      if (group) {
+        me.hiddenConvIds = (me.hiddenConvIds || []).filter((id) => id !== group.id);
+        if (!group.memberIds.includes(currentUserId)) {
+          group.memberIds.push(currentUserId);
+          group.updatedAt = Date.now();
+          this.saveConversations();
+        }
+        this.saveUsers();
+        this.sendToUser(currentUserId, 'user:updated', { user: me });
+        this.sendToUser(currentUserId, 'conv:created', {
+          conversation: group,
+          messages: this.store.messages[group.id] || [],
+        });
+        for (const memberId of group.memberIds) {
+          if (memberId !== currentUserId) {
+            this.sendToUser(memberId, 'conv:updated', { conversation: group });
+          }
+        }
+        this.sendToUser(currentUserId, 'conv:join-result', { ok: true, conversationId: group.id });
+        return;
+      }
+
+      this.sendToUser(currentUserId, 'conv:join-result', {
+        ok: false,
+        error: 'No user or group found with that username, mobile number, or code.',
+      });
+      return;
+    }
+
+    if (event === 'conv:remove-member') {
+      const conversationId = String(payload.conversationId || '');
+      const targetUserId = String(payload.targetUserId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || conv.type !== 'group') return;
+      const isSelfLeaving = targetUserId === currentUserId;
+      const isAdmin = !conv.adminId || conv.adminId === currentUserId;
+      if (!isSelfLeaving && !isAdmin) return;
+
+      conv.memberIds = conv.memberIds.filter((id) => id !== targetUserId);
+      if (conv.adminId === targetUserId) {
+        conv.adminId = conv.memberIds[0];
+      }
+      this.sendToUser(targetUserId, 'conv:removed', { conversationId });
+
+      if (conv.memberIds.length === 0) {
+        delete this.store.conversations[conversationId];
+        delete this.store.messages[conversationId];
+        this.saveMessages(conversationId);
+      } else {
+        for (const memberId of conv.memberIds) {
+          this.sendToUser(memberId, 'conv:updated', { conversation: conv });
+        }
+      }
+      this.saveConversations();
+      return;
+    }
+
+    if (event === 'conv:delete') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId) || conv.type === 'self') return;
+
+      me.hiddenConvIds = Array.from(new Set([...(me.hiddenConvIds || []), conversationId]));
+      conv.clearedAt = conv.clearedAt || {};
+      conv.clearedAt[currentUserId] = Date.now();
+      this.saveUsers();
+      this.saveConversations();
+      this.sendToUser(currentUserId, 'user:updated', { user: me });
+      this.sendToUser(currentUserId, 'conv:removed', { conversationId });
+      return;
+    }
+
+    if (event === 'conv:toggle-pin-chat') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+      conv.pinnedBy = conv.pinnedBy || {};
+      conv.pinnedBy[currentUserId] = !conv.pinnedBy[currentUserId];
+      this.saveConversations();
+      this.sendToUser(currentUserId, 'conv:updated', { conversation: conv });
+      return;
+    }
+
+    if (event === 'conv:toggle-mute') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+      conv.mutedBy = conv.mutedBy || {};
+      conv.mutedBy[currentUserId] = !conv.mutedBy[currentUserId];
+      this.saveConversations();
+      this.sendToUser(currentUserId, 'conv:updated', { conversation: conv });
+      return;
+    }
+
+    if (event === 'conv:clear') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+      conv.clearedAt = conv.clearedAt || {};
+      conv.clearedAt[currentUserId] = Date.now();
+      this.saveConversations();
+      this.sendToUser(currentUserId, 'conv:cleared', { conversationId });
+      return;
+    }
+
+    if (event === 'conv:pin-message') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = payload.messageId ? String(payload.messageId) : undefined;
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+      conv.pinnedMessageId = conv.pinnedMessageId === messageId ? undefined : messageId;
+      this.saveConversations();
+      for (const memberId of conv.memberIds) {
+        this.sendToUser(memberId, 'conv:updated', { conversation: conv });
+      }
+      return;
+    }
+
+    if (event === 'msg:send') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      if (conv.type === 'dm') {
+        const otherId = conv.memberIds.find((id) => id !== currentUserId);
+        if (otherId && this.isBlockedBetween(currentUserId, otherId)) {
+          this.sendToUser(currentUserId, 'msg:rejected', {
+            id: payload.id,
+            reason: 'Messaging is unavailable because this contact is blocked.',
+          });
+          return;
+        }
+      }
+
+      const msgId = typeof payload.id === 'string' && payload.id ? payload.id : crypto.randomUUID();
+      const existingList = this.store.messages[conversationId] || [];
+      if (existingList.some((m) => m.id === msgId)) return;
+
+      const allowedKinds = ['text', 'image', 'video', 'audio', 'file', 'poll', 'location', 'contact'];
+      const kind = (allowedKinds.includes(String(payload.kind))
+        ? payload.kind
+        : 'text') as ChatMessage['kind'];
+
+      const deliveredTo = conv.memberIds.filter((uid) => uid === currentUserId || this.isUserOnline(uid));
+      const readBy = [currentUserId];
+
+      const msg: ChatMessage = {
+        id: msgId,
+        conversationId,
+        senderId: currentUserId,
+        senderName: me.name,
+        kind,
+        text: typeof payload.text === 'string' ? payload.text : undefined,
+        mediaUrl: typeof payload.mediaUrl === 'string' ? payload.mediaUrl : undefined,
+        fileName: typeof payload.fileName === 'string' ? payload.fileName : undefined,
+        fileSize: typeof payload.fileSize === 'number' ? payload.fileSize : undefined,
+        audioDuration: typeof payload.audioDuration === 'number' ? payload.audioDuration : undefined,
+        viewOnce: Boolean(payload.viewOnce) && (kind === 'image' || kind === 'video'),
+        viewedOnceBy: [],
+        poll: payload.poll as ChatMessage['poll'],
+        location: payload.location as ChatMessage['location'],
+        contact: payload.contact as ChatMessage['contact'],
+        replyTo: payload.replyTo as ChatMessage['replyTo'],
+        forwarded: Boolean(payload.forwarded),
+        reactions: {},
+        deletedFor: [],
+        starredBy: [],
+        deliveredTo,
+        readBy,
+        createdAt: Date.now(),
+      };
+
+      existingList.push(msg);
+      if (existingList.length > 500) existingList.splice(0, existingList.length - 500);
+      this.store.messages[conversationId] = existingList;
+      conv.updatedAt = msg.createdAt;
+
+      let usersChanged = false;
+      for (const memberId of conv.memberIds) {
+        const member = this.store.users[memberId];
+        if (member && member.hiddenConvIds?.includes(conversationId)) {
+          member.hiddenConvIds = member.hiddenConvIds.filter((id) => id !== conversationId);
+          usersChanged = true;
+          this.sendToUser(memberId, 'conv:created', {
+            conversation: conv,
+            messages: [msg],
+          });
+        } else {
+          this.sendToUser(memberId, 'msg:new', { message: msg });
+        }
+      }
+      if (usersChanged) this.saveUsers();
+      this.saveConversations();
+      this.saveMessages(conversationId);
+      return;
+    }
+
+    if (event === 'msg:edit') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = String(payload.messageId || '');
+      const newText = typeof payload.text === 'string' ? payload.text.trim() : '';
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId) || !newText) return;
+
+      const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
+      if (!msg || msg.senderId !== currentUserId || msg.deleted || msg.kind !== 'text') return;
+
+      msg.text = newText;
+      msg.edited = true;
+      msg.editedAt = Date.now();
+      this.saveMessages(conversationId);
+
+      for (const memberId of conv.memberIds) {
+        this.sendToUser(memberId, 'msg:updated', { message: msg });
+      }
+      return;
+    }
+
+    if (event === 'msg:view-once') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = String(payload.messageId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
+      if (!msg || !msg.viewOnce || msg.deleted) return;
+      if (msg.senderId === currentUserId && conv.type !== 'self') return;
+
+      msg.viewedOnceBy = msg.viewedOnceBy || [];
+      if (!msg.viewedOnceBy.includes(currentUserId)) {
+        msg.viewedOnceBy.push(currentUserId);
+      }
+
+      const expectedViewers =
+        conv.type === 'self'
+          ? [currentUserId]
+          : conv.memberIds.filter((id) => id !== msg.senderId);
+      if (expectedViewers.length > 0 && expectedViewers.every((id) => msg.viewedOnceBy!.includes(id))) {
+        msg.mediaUrl = undefined;
+      }
+
+      this.saveMessages(conversationId);
+      for (const memberId of conv.memberIds) {
+        this.sendToUser(memberId, 'msg:updated', { message: msg });
+      }
+      return;
+    }
+
+    if (event === 'msg:vote-poll') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = String(payload.messageId || '');
+      const optionId = String(payload.optionId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
+      if (!msg || msg.kind !== 'poll' || !msg.poll || msg.deleted) return;
+
+      const targetOpt = msg.poll.options.find((o) => o.id === optionId);
+      if (!targetOpt) return;
+
+      const alreadyVoted = targetOpt.voterIds.includes(currentUserId);
+      if (!msg.poll.allowMultiple) {
+        for (const opt of msg.poll.options) {
+          opt.voterIds = opt.voterIds.filter((id) => id !== currentUserId);
+        }
+        if (!alreadyVoted) {
+          targetOpt.voterIds.push(currentUserId);
+        }
+      } else {
+        if (alreadyVoted) {
+          targetOpt.voterIds = targetOpt.voterIds.filter((id) => id !== currentUserId);
+        } else {
+          targetOpt.voterIds.push(currentUserId);
+        }
+      }
+
+      this.saveMessages(conversationId);
+      for (const memberId of conv.memberIds) {
+        this.sendToUser(memberId, 'msg:updated', { message: msg });
+      }
+      return;
+    }
+
+    if (event === 'msg:star') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = String(payload.messageId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
+      if (!msg || msg.deleted) return;
+
+      const starred = new Set(msg.starredBy || []);
+      if (starred.has(currentUserId)) {
+        starred.delete(currentUserId);
+      } else {
+        starred.add(currentUserId);
+      }
+      msg.starredBy = Array.from(starred);
+      this.saveMessages(conversationId);
+      this.sendToUser(currentUserId, 'msg:updated', { message: msg });
+      return;
+    }
+
+    if (event === 'msg:read') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const messageIds = Array.isArray(payload.messageIds) ? payload.messageIds.map(String) : [];
+      const idSet = new Set(messageIds);
+      const list = this.store.messages[conversationId] || [];
+      const updatedIds: string[] = [];
+
+      for (const m of list) {
+        if (idSet.size === 0 || idSet.has(m.id)) {
+          if (!m.deliveredTo.includes(currentUserId)) m.deliveredTo.push(currentUserId);
+          if (!m.readBy.includes(currentUserId)) {
+            m.readBy.push(currentUserId);
+            updatedIds.push(m.id);
+          }
+        }
+      }
+
+      if (updatedIds.length > 0) {
+        this.saveMessages(conversationId);
+        for (const memberId of conv.memberIds) {
+          this.sendToUser(memberId, 'msg:status', {
+            conversationId,
+            messageIds: updatedIds,
+            readBy: currentUserId,
+          });
+        }
+      }
+      return;
+    }
+
+    if (event === 'msg:react') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = String(payload.messageId || '');
+      const emoji = String(payload.emoji || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId) || !emoji) return;
+
+      const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
+      if (!msg) return;
+
+      if (!msg.reactions) msg.reactions = {};
+      const usersForEmoji = new Set(msg.reactions[emoji] || []);
+      if (usersForEmoji.has(currentUserId)) {
+        usersForEmoji.delete(currentUserId);
+      } else {
+        for (const key of Object.keys(msg.reactions)) {
+          msg.reactions[key] = (msg.reactions[key] || []).filter((id) => id !== currentUserId);
+          if (msg.reactions[key].length === 0) delete msg.reactions[key];
+        }
+        usersForEmoji.add(currentUserId);
+      }
+      if (usersForEmoji.size > 0) {
+        msg.reactions[emoji] = Array.from(usersForEmoji);
+      } else {
+        delete msg.reactions[emoji];
+      }
+      this.saveMessages(conversationId);
+
+      for (const memberId of conv.memberIds) {
+        this.sendToUser(memberId, 'msg:updated', { message: msg });
+      }
+      return;
+    }
+
+    if (event === 'msg:delete') {
+      const conversationId = String(payload.conversationId || '');
+      const messageIds = Array.isArray(payload.messageIds)
+        ? payload.messageIds.map(String)
+        : payload.messageId
+        ? [String(payload.messageId)]
+        : [];
+      const scope = payload.scope === 'me' ? 'me' : 'everyone';
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId) || messageIds.length === 0) return;
+
+      const list = this.store.messages[conversationId] || [];
+
+      if (scope === 'me') {
+        const deletedForMeIds: string[] = [];
+        for (const msg of list) {
+          if (!messageIds.includes(msg.id)) continue;
+          msg.deletedFor = msg.deletedFor || [];
+          if (!msg.deletedFor.includes(currentUserId)) {
+            msg.deletedFor.push(currentUserId);
+            deletedForMeIds.push(msg.id);
+          }
+        }
+        if (deletedForMeIds.length > 0) {
+          this.saveMessages(conversationId);
+          this.sendToUser(currentUserId, 'msg:removed-for-me', {
+            conversationId,
+            messageIds: deletedForMeIds,
+          });
+        }
+        return;
+      }
+
+      let convUpdated = false;
+      for (const msg of list) {
+        if (!messageIds.includes(msg.id)) continue;
+        if (msg.senderId !== currentUserId) continue;
+
+        msg.deleted = true;
+        msg.kind = 'text';
+        msg.text = 'This message was deleted';
+        msg.mediaUrl = undefined;
+        msg.fileName = undefined;
+        msg.fileSize = undefined;
+        msg.replyTo = undefined;
+        msg.reactions = {};
+
+        if (conv.pinnedMessageId === msg.id) {
+          conv.pinnedMessageId = undefined;
+          convUpdated = true;
+          for (const memberId of conv.memberIds) {
+            this.sendToUser(memberId, 'conv:updated', { conversation: conv });
+          }
+        }
+
+        for (const memberId of conv.memberIds) {
+          this.sendToUser(memberId, 'msg:updated', { message: msg });
+        }
+      }
+      if (convUpdated) this.saveConversations();
+      this.saveMessages(conversationId);
+      return;
+    }
+
+    if (event === 'typing:state') {
+      const conversationId = String(payload.conversationId || '');
+      const isTyping = Boolean(payload.isTyping);
+      const mode = payload.mode === 'recording' ? 'recording' : 'typing';
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      for (const memberId of conv.memberIds) {
+        if (memberId !== currentUserId) {
+          this.sendToUser(memberId, 'typing:update', {
+            conversationId,
+            userId: currentUserId,
+            userName: me.name,
+            isTyping,
+            mode,
+          });
+        }
+      }
+      return;
+    }
+
+    if (event === 'status:create') {
+      const kind = payload.kind === 'image' ? 'image' : 'text';
+      const now = Date.now();
+      const post: StatusPost = {
+        id: crypto.randomUUID(),
+        userId: currentUserId,
+        kind,
+        text: typeof payload.text === 'string' ? payload.text.slice(0, 280) : undefined,
+        bgColor: typeof payload.bgColor === 'string' ? payload.bgColor : '#008069',
+        mediaUrl: typeof payload.mediaUrl === 'string' ? payload.mediaUrl : undefined,
+        caption: typeof payload.caption === 'string' ? payload.caption.slice(0, 140) : undefined,
+        viewedBy: [currentUserId],
+        createdAt: now,
+        expiresAt: now + 24 * 60 * 60 * 1000,
+      };
+      this.store.statuses.push(post);
+      this.saveStatuses();
+      this.broadcastAll('status:created', { status: post });
+      return;
+    }
+
+    if (event === 'status:view') {
+      const statusId = String(payload.statusId || '');
+      const post = this.store.statuses.find((s) => s.id === statusId);
+      if (!post) return;
+      if (!post.viewedBy.includes(currentUserId)) {
+        post.viewedBy.push(currentUserId);
+        this.saveStatuses();
+        this.broadcastAll('status:updated', { status: post });
+      }
+      return;
+    }
+
+    if (event === 'status:delete') {
+      const statusId = String(payload.statusId || '');
+      const idx = this.store.statuses.findIndex((s) => s.id === statusId && s.userId === currentUserId);
+      if (idx === -1) return;
+      this.store.statuses.splice(idx, 1);
+      this.saveStatuses();
+      this.broadcastAll('status:deleted', { statusId });
+      return;
+    }
+
+    if (event === 'call:initiate') {
+      const callId = String(payload.callId || crypto.randomUUID());
+      const conversationId = String(payload.conversationId || '');
+      const callType = payload.callType === 'audio' ? 'audio' : 'video';
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const calleeIds = conv.memberIds.filter((id) => id !== currentUserId);
+      if (calleeIds.length === 0) return;
+
+      if (conv.type === 'dm' && this.isBlockedBetween(currentUserId, calleeIds[0])) {
+        this.sendToUser(currentUserId, 'call:unavailable', {
+          callId,
+          conversationId,
+          reason: 'Call unavailable because this contact is blocked.',
+        });
+        return;
+      }
+
+      const onlineCallees = calleeIds.filter((id) => this.isUserOnline(id));
+      const call: CallRecord = {
+        id: callId,
+        conversationId,
+        callerId: currentUserId,
+        calleeIds,
+        callType,
+        status: onlineCallees.length > 0 ? 'ringing' : 'missed',
+        startedAt: Date.now(),
+      };
+
+      if (onlineCallees.length === 0) {
+        call.endedAt = Date.now();
+        this.appendCallLogMessage(call);
+        this.sendToUser(currentUserId, 'call:unavailable', {
+          callId,
+          conversationId,
+          reason: 'User is currently offline',
+        });
+        return;
+      }
+
+      this.activeCalls.set(callId, call);
+      this.saveActiveCalls();
+      this.sendToUser(currentUserId, 'call:ringing', { call });
+
+      for (const targetId of onlineCallees) {
+        this.sendToUser(targetId, 'call:incoming', {
+          call,
+          fromUser: me,
+          conversation: conv,
+        });
+      }
+      return;
+    }
+
+    if (event === 'call:accept') {
+      const callId = String(payload.callId || '');
+      const call = this.activeCalls.get(callId);
+      if (!call) return;
+
+      if (!call.answeredAt) {
+        call.status = 'active';
+        call.answeredAt = Date.now();
+        this.saveActiveCalls();
+      }
+
+      this.sendToUser(call.callerId, 'call:accepted', {
+        callId,
+        byUserId: currentUserId,
+        byUser: me,
+        audioOnlyAccept: Boolean(payload.audioOnlyAccept),
+      });
+      for (const cid of call.calleeIds) {
+        if (cid !== currentUserId) {
+          this.sendToUser(cid, 'call:accepted', {
+            callId,
+            byUserId: currentUserId,
+            byUser: me,
+            audioOnlyAccept: Boolean(payload.audioOnlyAccept),
+          });
+        }
+      }
+      return;
+    }
+
+    if (event === 'call:reject') {
+      const callId = String(payload.callId || '');
+      const call = this.activeCalls.get(callId);
+      if (!call) return;
+
+      if (call.calleeIds.length <= 1) {
+        call.status = 'declined';
+        call.endedAt = Date.now();
+        this.activeCalls.delete(callId);
+        this.saveActiveCalls();
+        this.appendCallLogMessage(call);
+        this.sendToUser(call.callerId, 'call:rejected', {
+          callId,
+          byUserId: currentUserId,
+          reason: typeof payload.reason === 'string' ? payload.reason : 'Declined',
+        });
+      } else {
+        this.sendToUser(call.callerId, 'call:rejected', {
+          callId,
+          byUserId: currentUserId,
+          reason: 'Declined',
+        });
+      }
+      return;
+    }
+
+    if (event === 'call:end') {
+      const callId = String(payload.callId || '');
+      const call = this.activeCalls.get(callId);
+      if (!call) return;
+
+      const now = Date.now();
+      call.endedAt = now;
+      if (call.answeredAt) {
+        call.status = 'completed';
+        call.durationSec = Math.max(1, Math.round((now - call.answeredAt) / 1000));
+      } else {
+        call.status = currentUserId === call.callerId ? 'cancelled' : 'missed';
+      }
+      this.activeCalls.delete(callId);
+      this.saveActiveCalls();
+      this.appendCallLogMessage(call);
+
+      for (const pid of [call.callerId, ...call.calleeIds]) {
+        if (pid !== currentUserId) {
+          this.sendToUser(pid, 'call:ended', {
+            callId,
+            byUserId: currentUserId,
+          });
+        }
+      }
+      return;
+    }
+
+    if (event === 'webrtc:offer' || event === 'webrtc:answer' || event === 'webrtc:ice-candidate') {
+      const toUserId = String(payload.toUserId || '');
+      if (!toUserId) return;
+      this.sendToUser(toUserId, event, {
+        ...payload,
+        fromUserId: currentUserId,
+      });
+      return;
+    }
+
+    if (event === 'call:media-state') {
+      const callId = String(payload.callId || '');
+      const call = this.activeCalls.get(callId);
+      if (!call) return;
+      const targets = [call.callerId, ...call.calleeIds].filter((id) => id !== currentUserId);
+      for (const tid of targets) {
+        this.sendToUser(tid, 'call:media-state', {
+          callId,
+          fromUserId: currentUserId,
+          audioMuted: Boolean(payload.audioMuted),
+          videoOff: Boolean(payload.videoOff),
+          screenSharing: Boolean(payload.screenSharing),
+          onHold: Boolean(payload.onHold),
+        });
+      }
+      return;
+    }
+
+    if (event === 'call:reaction') {
+      const callId = String(payload.callId || '');
+      const emoji = String(payload.emoji || '');
+      const call = this.activeCalls.get(callId);
+      if (!call || !emoji) return;
+      const targets = [call.callerId, ...call.calleeIds].filter((id) => id !== currentUserId);
+      for (const tid of targets) {
+        this.sendToUser(tid, 'call:reaction', {
+          callId,
+          fromUserId: currentUserId,
+          fromName: me.name,
+          emoji,
+        });
+      }
+      return;
+    }
+  }
+
+  private handleDisconnect(ws: WebSocket) {
+    this.ensureInit();
+    const userId = this.getWsUserId(ws);
+    if (!userId) return;
+    ws.serializeAttachment({ userId: null } satisfies WsAttachment);
+
+    if (!this.isUserOnline(userId)) {
+      const user = this.store.users[userId];
+      if (user) {
+        user.online = false;
+        user.lastSeen = Date.now();
+        this.saveUsers();
+        this.broadcastAll('user:updated', { user });
+      }
+
+      let activeChanged = false;
+      for (const [callId, call] of this.activeCalls.entries()) {
+        if (call.callerId === userId || (call.calleeIds.length === 1 && call.calleeIds[0] === userId)) {
+          call.endedAt = Date.now();
+          if (call.answeredAt) {
+            call.status = 'completed';
+            call.durationSec = Math.max(1, Math.round((call.endedAt - call.answeredAt) / 1000));
+          } else {
+            call.status = 'missed';
+          }
+          this.activeCalls.delete(callId);
+          activeChanged = true;
+          this.appendCallLogMessage(call);
+          for (const pid of [call.callerId, ...call.calleeIds]) {
+            if (pid !== userId) {
+              this.sendToUser(pid, 'call:ended', { callId, byUserId: userId });
+            }
+          }
+        }
+      }
+      if (activeChanged) this.saveActiveCalls();
+    }
+  }
+
+  async webSocketClose(ws: WebSocket) {
+    this.handleDisconnect(ws);
+  }
+
+  async webSocketError(ws: WebSocket) {
+    this.handleDisconnect(ws);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === '/ws' || url.pathname === '/api/health') {
+      const id = env.BAATCHEET_HUB.idFromName('global-hub');
+      const stub = env.BAATCHEET_HUB.get(id);
+      return stub.fetch(request);
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
