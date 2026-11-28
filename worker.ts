@@ -68,6 +68,12 @@ function getDmConversationId(idA: string, idB: string): string {
   return `dm:${first}:${second}`;
 }
 
+async function hashPin(userId: string, pin: string): Promise<string> {
+  const data = new TextEncoder().encode(`baatcheet:${userId}:${pin}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export class BaatCheetHub extends DurableObject<Env> {
   private store: StoreData = {
     users: {},
@@ -76,6 +82,8 @@ export class BaatCheetHub extends DurableObject<Env> {
     calls: [],
     statuses: [],
   };
+  private pinHashes: Record<string, string> = {};
+  private sessionTokens: Record<string, string> = {};
   private activeCalls = new Map<string, CallRecord>();
   private initialized = false;
 
@@ -124,6 +132,8 @@ export class BaatCheetHub extends DurableObject<Env> {
     const statuses = loadKey<StatusPost[]>('statuses', []).filter((s) => s.expiresAt > now);
     const activeCallList = loadKey<CallRecord[]>('activeCalls', []);
     this.activeCalls = new Map(activeCallList.map((c) => [c.id, c]));
+    this.pinHashes = loadKey<Record<string, string>>('pinHashes', {});
+    this.sessionTokens = loadKey<Record<string, string>>('sessionTokens', {});
 
     this.store = { users, conversations, messages, calls, statuses };
     this.initialized = true;
@@ -168,6 +178,14 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   private saveActiveCalls() {
     this.saveKey('activeCalls', Array.from(this.activeCalls.values()));
+  }
+
+  private savePinHashes() {
+    this.saveKey('pinHashes', this.pinHashes);
+  }
+
+  private saveSessionTokens() {
+    this.saveKey('sessionTokens', this.sessionTokens);
   }
 
   private getWsUserId(ws: WebSocket): string | null {
@@ -380,9 +398,13 @@ export class BaatCheetHub extends DurableObject<Env> {
     }
 
     this.store.statuses = this.store.statuses.filter((s) => s.userId !== targetUserId);
+    delete this.pinHashes[targetUserId];
+    delete this.sessionTokens[targetUserId];
     this.saveUsers();
     this.saveConversations();
     this.saveStatuses();
+    this.savePinHashes();
+    this.saveSessionTokens();
     this.broadcastAll('user:deleted', { userId: targetUserId });
   }
 
@@ -427,75 +449,167 @@ export class BaatCheetHub extends DurableObject<Env> {
     let currentUserId = this.getWsUserId(ws);
 
     if (event === 'auth:register') {
-      const requestedId =
-        typeof payload.userId === 'string' && payload.userId.trim()
-          ? payload.userId.trim()
-          : crypto.randomUUID();
-      const name =
-        typeof payload.name === 'string' && payload.name.trim()
-          ? payload.name.trim().slice(0, 40)
-          : 'Guest';
-      const about =
-        typeof payload.about === 'string' && payload.about.trim()
-          ? payload.about.trim().slice(0, 120)
-          : 'Hey there! I am using BaatCheet.';
-      const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl : undefined;
-      const avatarColor =
-        typeof payload.avatarColor === 'string'
-          ? payload.avatarColor
-          : AVATAR_COLORS[Math.abs(requestedId.charCodeAt(0)) % AVATAR_COLORS.length];
-
-      const existingUser = this.store.users[requestedId];
+      const mode =
+        payload.mode === 'login'
+          ? 'login'
+          : payload.mode === 'reconnect'
+          ? 'reconnect'
+          : 'register';
       const rawHandle = typeof payload.handle === 'string' ? normalizeHandle(payload.handle) : '';
+      const rawPin = typeof payload.pin === 'string' ? payload.pin.trim() : '';
 
-      if (rawHandle) {
+      let user: UserProfile | undefined;
+
+      if (mode === 'login') {
+        if (!rawHandle) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Please enter your username or mobile number.' },
+            })
+          );
+          return;
+        }
+        const found = this.findUserByHandleOrCode(rawHandle);
+        if (!found) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'No account found with that username or mobile number.' },
+            })
+          );
+          return;
+        }
+        const storedHash = this.pinHashes[found.id];
+        if (storedHash) {
+          const candidateHash = await hashPin(found.id, rawPin);
+          if (candidateHash !== storedHash) {
+            ws.send(
+              JSON.stringify({
+                event: 'auth:error',
+                payload: { message: 'Incorrect PIN / Password. Please try again.' },
+              })
+            );
+            return;
+          }
+        } else {
+          if (rawPin.length < 4) {
+            ws.send(
+              JSON.stringify({
+                event: 'auth:error',
+                payload: { message: 'Please enter a 4+ character PIN to protect this account.' },
+              })
+            );
+            return;
+          }
+          this.pinHashes[found.id] = await hashPin(found.id, rawPin);
+          this.savePinHashes();
+        }
+        found.online = true;
+        found.lastSeen = Date.now();
+        user = found;
+      } else if (mode === 'reconnect') {
+        const requestedId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
+        const existingUser = requestedId ? this.store.users[requestedId] : undefined;
+        if (!existingUser) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Account not found. Please log in or create an account.' },
+            })
+          );
+          return;
+        }
+        const expectedToken = this.sessionTokens[existingUser.id];
+        const providedToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : '';
+        if (expectedToken && providedToken !== expectedToken) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Session expired. Please log in with your username/mobile and PIN.' },
+            })
+          );
+          return;
+        }
+        existingUser.online = true;
+        existingUser.lastSeen = Date.now();
+        user = existingUser;
+      } else {
+        if (rawHandle.length < 3) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Enter a username or mobile number (at least 3 characters).' },
+            })
+          );
+          return;
+        }
+        if (rawPin.length < 4) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Please set a PIN / Password (at least 4 characters).' },
+            })
+          );
+          return;
+        }
         const collision = Object.values(this.store.users).find(
-          (u) => u.id !== requestedId && u.handle.toLowerCase() === rawHandle.toLowerCase()
+          (u) => u.handle.toLowerCase() === rawHandle.toLowerCase()
         );
         if (collision) {
           ws.send(
             JSON.stringify({
               event: 'auth:error',
               payload: {
-                message: `Username or number "${formatDisplayCode(rawHandle)}" is already taken. Try another one.`,
+                message: `"${formatDisplayCode(rawHandle)}" is already registered. Switch to Login to access your saved chats.`,
               },
             })
           );
           return;
         }
+
+        const newId =
+          typeof payload.userId === 'string' && payload.userId.trim() && !this.store.users[payload.userId.trim()]
+            ? payload.userId.trim()
+            : crypto.randomUUID();
+        const name =
+          typeof payload.name === 'string' && payload.name.trim()
+            ? payload.name.trim().slice(0, 40)
+            : 'Guest';
+        const about =
+          typeof payload.about === 'string' && payload.about.trim()
+            ? payload.about.trim().slice(0, 120)
+            : 'Hey there! I am using BaatCheet.';
+        const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl : undefined;
+        const avatarColor =
+          typeof payload.avatarColor === 'string'
+            ? payload.avatarColor
+            : AVATAR_COLORS[Math.abs(newId.charCodeAt(0)) % AVATAR_COLORS.length];
+
+        user = {
+          id: newId,
+          handle: rawHandle,
+          code: formatDisplayCode(rawHandle),
+          name,
+          about,
+          avatarUrl,
+          avatarColor,
+          online: true,
+          lastSeen: Date.now(),
+          blockedUserIds: [],
+          hiddenContactIds: [],
+          hiddenConvIds: [],
+        };
+        this.pinHashes[user.id] = await hashPin(user.id, rawPin);
+        this.savePinHashes();
       }
 
-      const resolvedHandle = rawHandle
-        ? rawHandle
-        : existingUser?.handle || this.ensureUniqueHandle(name, requestedId);
-      const resolvedCode = formatDisplayCode(resolvedHandle);
-
-      const user: UserProfile = existingUser
-        ? {
-            ...existingUser,
-            name,
-            handle: resolvedHandle,
-            code: resolvedCode,
-            about: payload.about !== undefined ? about : existingUser.about,
-            avatarUrl: payload.avatarUrl !== undefined ? avatarUrl : existingUser.avatarUrl,
-            avatarColor: payload.avatarColor !== undefined ? avatarColor : existingUser.avatarColor,
-            online: true,
-            lastSeen: Date.now(),
-          }
-        : {
-            id: requestedId,
-            handle: resolvedHandle,
-            code: resolvedCode,
-            name,
-            about,
-            avatarUrl,
-            avatarColor,
-            online: true,
-            lastSeen: Date.now(),
-            blockedUserIds: [],
-            hiddenContactIds: [],
-            hiddenConvIds: [],
-          };
+      const sessionToken =
+        mode === 'reconnect' && this.sessionTokens[user.id]
+          ? this.sessionTokens[user.id]
+          : crypto.randomUUID();
+      this.sessionTokens[user.id] = sessionToken;
+      this.saveSessionTokens();
 
       this.store.users[user.id] = user;
       currentUserId = user.id;
@@ -542,6 +656,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           event: 'auth:ready',
           payload: {
             user,
+            sessionToken,
             users: Object.values(this.store.users),
             conversations: this.getUserConversations(user.id),
             messagesByConv: this.getMessagesForUser(user.id),
@@ -588,6 +703,10 @@ export class BaatCheetHub extends DurableObject<Env> {
       if (typeof payload.avatarColor === 'string') {
         me.avatarColor = payload.avatarColor;
       }
+      if (typeof payload.newPin === 'string' && payload.newPin.trim().length >= 4) {
+        this.pinHashes[currentUserId] = await hashPin(currentUserId, payload.newPin.trim());
+        this.savePinHashes();
+      }
       this.saveUsers();
       this.broadcastAll('user:updated', { user: me });
       this.sendToUser(currentUserId, 'profile:saved', { user: me });
@@ -605,17 +724,6 @@ export class BaatCheetHub extends DurableObject<Env> {
       if (!targetUserId || targetUserId === currentUserId) return;
       const target = this.store.users[targetUserId];
       if (!target) return;
-
-      if (mode === 'delete-extra') {
-        if (this.isUserOnline(targetUserId)) {
-          this.sendToUser(currentUserId, 'action:error', {
-            message: `${target.name} is currently online. You can remove them from your list or block them instead.`,
-          });
-          return;
-        }
-        this.permanentlyDeleteUser(targetUserId);
-        return;
-      }
 
       me.hiddenContactIds = Array.from(new Set([...(me.hiddenContactIds || []), targetUserId]));
       const dmId = getDmConversationId(currentUserId, targetUserId);

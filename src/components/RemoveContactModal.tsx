@@ -1,4 +1,4 @@
-import { Trash2, UserMinus, Ban } from 'lucide-react';
+import { UserMinus, Ban } from 'lucide-react';
 import type { UserProfile } from '../types';
 import { Avatar } from './Avatar';
 
@@ -6,7 +6,6 @@ interface RemoveContactModalProps {
   contact: UserProfile;
   onRemoveFromMyList: () => void;
   onBlockAndRemove: () => void;
-  onDeleteExtraId: () => void;
   onCancel: () => void;
 }
 
@@ -14,7 +13,6 @@ export function RemoveContactModal({
   contact,
   onRemoveFromMyList,
   onBlockAndRemove,
-  onDeleteExtraId,
   onCancel,
 }: RemoveContactModalProps) {
   return (
@@ -44,7 +42,7 @@ export function RemoveContactModal({
         </div>
 
         <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] leading-relaxed">
-          Choose whether to remove this person from your list, block them, or permanently delete an unused offline ID.
+          Choose whether to remove this person from your list or block them. Their own account and chat history remain safe.
         </p>
 
         <div className="flex flex-col gap-2">
@@ -65,17 +63,6 @@ export function RemoveContactModal({
             <Ban className="w-4 h-4" />
             <span>Block & remove contact</span>
           </button>
-
-          {!contact.online && (
-            <button
-              type="button"
-              onClick={onDeleteExtraId}
-              className="w-full py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Delete extra ID permanently</span>
-            </button>
-          )}
 
           <button
             type="button"

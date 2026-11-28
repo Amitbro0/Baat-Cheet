@@ -13,7 +13,7 @@ import type {
 } from './types';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { ChatWindow } from './components/ChatWindow';
-import { OnboardingModal } from './components/OnboardingModal';
+import { OnboardingModal, type OnboardingSubmitData } from './components/OnboardingModal';
 import { NewGroupModal } from './components/NewGroupModal';
 import {
   CallOverlay,
@@ -45,7 +45,10 @@ const PROFILE_KEY = 'baatcheet_profile_v1';
 const THEME_KEY = 'baatcheet_theme_v1';
 
 interface SavedProfile {
-  userId: string;
+  userId?: string;
+  sessionToken?: string;
+  mode?: 'register' | 'login' | 'reconnect';
+  pin?: string;
   name: string;
   handle?: string;
   about: string;
@@ -489,6 +492,7 @@ export default function App() {
 
         if (evt === 'auth:ready') {
           const user = payload.user as UserProfile;
+          const sessionToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : undefined;
           const allUsers = (payload.users as UserProfile[]) || [];
           const convs = (payload.conversations as Conversation[]) || [];
           const msgsMap = (payload.messagesByConv as Record<string, ChatMessage[]>) || {};
@@ -505,17 +509,17 @@ export default function App() {
           setMessagesByConv(msgsMap);
           setCalls(callHistory);
           setStatuses(activeStatuses);
-          saveStoredProfile(
-            {
-              userId: user.id,
-              name: user.name,
-              handle: user.handle,
-              about: user.about,
-              avatarUrl: user.avatarUrl,
-              avatarColor: user.avatarColor,
-            },
-            initialParams.isNewSession
-          );
+          const nextSaved: SavedProfile = {
+            userId: user.id,
+            sessionToken,
+            mode: 'reconnect',
+            name: user.name,
+            handle: user.handle,
+            about: user.about,
+            avatarUrl: user.avatarUrl,
+            avatarColor: user.avatarColor,
+          };
+          saveStoredProfile(nextSaved, initialParams.isNewSession);
 
           if (!handledConnectRef.current) {
             handledConnectRef.current = true;
@@ -550,9 +554,12 @@ export default function App() {
           setProfileError(null);
           setShowProfileEdit(false);
           if (user) {
+            const existingStored = readStoredProfile(initialParams.isNewSession);
             saveStoredProfile(
               {
                 userId: user.id,
+                sessionToken: existingStored?.sessionToken,
+                mode: 'reconnect',
                 name: user.name,
                 handle: user.handle,
                 about: user.about,
@@ -630,10 +637,17 @@ export default function App() {
             }
             return [conv, ...prev];
           });
-          setMessagesByConv((prev) => ({
-            ...prev,
-            [conv.id]: prev[conv.id]?.length ? prev[conv.id] : msgs,
-          }));
+          setMessagesByConv((prev) => {
+            const existing = prev[conv.id] || [];
+            if (msgs.length === 0) {
+              return { ...prev, [conv.id]: existing };
+            }
+            const byId = new Map<string, ChatMessage>();
+            for (const m of existing) byId.set(m.id, m);
+            for (const m of msgs) byId.set(m.id, m);
+            const merged = Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);
+            return { ...prev, [conv.id]: merged };
+          });
           return;
         }
 
@@ -984,15 +998,24 @@ export default function App() {
   ]);
 
   // === Actions ===
-  const handleOnboardingSubmit = (data: {
-    name: string;
-    handle: string;
-    about: string;
-    avatarUrl?: string;
-    avatarColor: string;
-  }) => {
+  const handleOnboardingSubmit = (data: OnboardingSubmitData) => {
+    if (currentUser && data.mode === 'edit') {
+      setProfileError(null);
+      sendWs('profile:update', {
+        name: data.name,
+        handle: data.handle,
+        about: data.about,
+        avatarUrl: data.avatarUrl,
+        avatarColor: data.avatarColor,
+        newPin: data.pin,
+      });
+      return;
+    }
+
     const profile: SavedProfile = {
-      userId: savedProfile?.userId || onboardingDraft?.userId || crypto.randomUUID(),
+      userId: data.mode === 'register' ? crypto.randomUUID() : undefined,
+      mode: data.mode === 'login' ? 'login' : 'register',
+      pin: data.pin,
       name: data.name,
       handle: data.handle,
       about: data.about,
@@ -1000,14 +1023,28 @@ export default function App() {
       avatarColor: data.avatarColor,
     };
     setOnboardingDraft(profile);
-    if (currentUser) {
-      setProfileError(null);
-      sendWs('profile:update', data);
-    } else {
-      setAuthError(null);
-      saveStoredProfile(profile, initialParams.isNewSession);
-      setSavedProfile(profile);
-    }
+    setAuthError(null);
+    setSavedProfile(profile);
+  };
+
+  const handleLogout = () => {
+    clearStoredProfile(initialParams.isNewSession);
+    cleanupCall();
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    wsRef.current?.close();
+    wsRef.current = null;
+    handledConnectRef.current = false;
+    setSavedProfile(null);
+    setOnboardingDraft(null);
+    setCurrentUser(null);
+    setActiveConvId(null);
+    setShowProfileEdit(false);
+    setConversations([]);
+    setMessagesByConv({});
+    setUsersMap({});
+    setCalls([]);
+    setStatuses([]);
+    showToast('Logged out safely — your chats remain saved');
   };
 
   const handleOpenDm = (targetUserId: string) => {
@@ -1868,6 +1905,7 @@ export default function App() {
             setProfileError(null);
             setShowProfileEdit(false);
           }}
+          onLogout={handleLogout}
           onDeleteAccount={() => sendWs('account:delete', {})}
           onSubmit={handleOnboardingSubmit}
         />
@@ -1890,14 +1928,6 @@ export default function App() {
               mode: 'block',
             });
             showToast(`${removingContact.name} blocked & removed`);
-            setRemovingContact(null);
-          }}
-          onDeleteExtraId={() => {
-            sendWs('contact:remove', {
-              targetUserId: removingContact.id,
-              mode: 'delete-extra',
-            });
-            showToast(`Extra ID ${removingContact.code} deleted`);
             setRemovingContact(null);
           }}
           onCancel={() => setRemovingContact(null)}
