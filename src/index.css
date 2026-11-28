@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-nums {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle WhatsApp-inspired geometric chat canvas background */
+.wa-chat-wallpaper {
+  background-color: #EFEAE2;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23998F80' stroke-width='1.1' stroke-opacity='0.14'%3E%3Cpath d='M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-7 6v-6a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='85' cy='28' r='9'/%3E%3Cpath d='M81 28l3 3 5-6'/%3E%3Cpath d='M75 76c0-4 3-7 7-7h12a7 7 0 0 1 7 7v6a7 7 0 0 1-7 7H82l-7 5v-18z'/%3E%3Cpath d='M22 80a10 10 0 0 1 16-8M36 92a10 10 0 0 1-14-12'/%3E%3Cpath d='M52 50l6 4-6 4z'/%3E%3Crect x='46' y='46' width='16' height='16' rx='4'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.dark .wa-chat-wallpaper {
+  background-color: #0B141A;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23E9EDEF' stroke-width='1.1' stroke-opacity='0.05'%3E%3Cpath d='M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-7 6v-6a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='85' cy='28' r='9'/%3E%3Cpath d='M81 28l3 3 5-6'/%3E%3Cpath d='M75 76c0-4 3-7 7-7h12a7 7 0 0 1 7 7v6a7 7 0 0 1-7 7H82l-7 5v-18z'/%3E%3Cpath d='M22 80a10 10 0 0 1 16-8M36 92a10 10 0 0 1-14-12'/%3E%3Cpath d='M52 50l6 4-6 4z'/%3E%3Crect x='46' y='46' width='16' height='16' rx='4'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.wa-call-bg {
+  background-color: #0B141A;
+  background-image:
+    radial-gradient(circle at 50% 35%, rgba(0, 168, 132, 0.16) 0%, rgba(11, 20, 26, 0.94) 65%),
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23E9EDEF' stroke-width='1.1' stroke-opacity='0.045'%3E%3Cpath d='M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-7 6v-6a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='85' cy='28' r='9'/%3E%3Cpath d='M81 28l3 3 5-6'/%3E%3Cpath d='M75 76c0-4 3-7 7-7h12a7 7 0 0 1 7 7v6a7 7 0 0 1-7 7H82l-7 5v-18z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+@keyframes floatUpReaction {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.7);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-72px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-108px) scale(0.85);
+  }
+}
+
+.animate-float-reaction {
+  animation: floatUpReaction 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Clean custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(134, 150, 160, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 150, 160, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BaatCheet",
+  "description": "WhatsApp-style real-time messaging, voice notes, audio calls, and HD video calls.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
