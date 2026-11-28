@@ -373,11 +373,21 @@ export default function App() {
       };
 
       pc.ontrack = (e) => {
-        const stream = e.streams[0] || new MediaStream([e.track]);
-        setRemoteStreams((prev) => ({
-          ...prev,
-          [peerUserId]: new MediaStream(stream.getTracks()),
-        }));
+        const refreshRemoteStream = () => {
+          const tracks = pc
+            .getReceivers()
+            .map((r) => r.track)
+            .filter((t): t is MediaStreamTrack => Boolean(t) && t.readyState === 'live');
+          if (!tracks.includes(e.track) && e.track.readyState === 'live') {
+            tracks.push(e.track);
+          }
+          setRemoteStreams((prev) => ({
+            ...prev,
+            [peerUserId]: new MediaStream(tracks),
+          }));
+        };
+        refreshRemoteStream();
+        e.track.onunmute = refreshRemoteStream;
         setCallState((prev) => (prev ? { ...prev, status: 'connected' } : null));
         startCallTimer();
       };
@@ -1366,25 +1376,41 @@ export default function App() {
       stopScreenShare();
     };
 
-    for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
-      const videoTransceiver = pc
-        .getTransceivers()
-        .find((tr) => tr.receiver.track.kind === 'video' || tr.sender.track?.kind === 'video');
-      if (videoTransceiver) {
-        await videoTransceiver.sender.replaceTrack(screenTrack);
-      } else {
-        pc.addTrack(screenTrack, localStreamRef.current);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        if (callStateRef.current) {
-          sendWs('webrtc:offer', {
-            callId: callStateRef.current.callId,
-            toUserId: peerId,
-            sdp: pc.localDescription,
-          });
+    const syncVideoTrackToPeers = async (track: MediaStreamTrack) => {
+      for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
+        const videoTransceiver = pc
+          .getTransceivers()
+          .find((tr) => tr.receiver.track?.kind === 'video' || tr.sender.track?.kind === 'video');
+        if (videoTransceiver) {
+          await videoTransceiver.sender.replaceTrack(track);
+          if (videoTransceiver.direction !== 'sendrecv' && videoTransceiver.direction !== 'sendonly') {
+            videoTransceiver.direction = 'sendrecv';
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            if (callStateRef.current) {
+              sendWs('webrtc:offer', {
+                callId: callStateRef.current.callId,
+                toUserId: peerId,
+                sdp: pc.localDescription,
+              });
+            }
+          }
+        } else if (localStreamRef.current) {
+          pc.addTrack(track, localStreamRef.current);
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          if (callStateRef.current) {
+            sendWs('webrtc:offer', {
+              callId: callStateRef.current.callId,
+              toUserId: peerId,
+              sdp: pc.localDescription,
+            });
+          }
         }
       }
-    }
+    };
+
+    await syncVideoTrackToPeers(screenTrack);
 
     setScreenSharing(true);
     setVideoOff(false);
@@ -1409,9 +1435,21 @@ export default function App() {
           for (const [peerId, pc] of peerConnectionsRef.current.entries()) {
             const videoTransceiver = pc
               .getTransceivers()
-              .find((tr) => tr.receiver.track.kind === 'video' || tr.sender.track?.kind === 'video');
+              .find((tr) => tr.receiver.track?.kind === 'video' || tr.sender.track?.kind === 'video');
             if (videoTransceiver) {
               await videoTransceiver.sender.replaceTrack(newTrack);
+              if (videoTransceiver.direction !== 'sendrecv' && videoTransceiver.direction !== 'sendonly') {
+                videoTransceiver.direction = 'sendrecv';
+                const offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+                if (callStateRef.current) {
+                  sendWs('webrtc:offer', {
+                    callId: callStateRef.current.callId,
+                    toUserId: peerId,
+                    sdp: pc.localDescription,
+                  });
+                }
+              }
             } else {
               pc.addTrack(newTrack, localStreamRef.current);
               const offer = await pc.createOffer();
