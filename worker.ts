@@ -497,7 +497,7 @@ export class BaatCheetHub extends DurableObject<Env> {
 
     if (url.pathname === '/api/admin/login' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { password?: string };
-      const adminKey = this.env.ADMIN_KEY;
+      const adminKey = this.env.ADMIN_KEY?.trim();
       if (!adminKey) {
         return Response.json({ ok: false, error: 'ADMIN_KEY secret is not configured.' }, { status: 500 });
       }
