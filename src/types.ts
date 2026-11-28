@@ -8,6 +8,8 @@ export interface UserProfile {
   avatarColor: string;
   online: boolean;
   lastSeen: number;
+  suspended?: boolean;
+  hiddenFromDirectory?: boolean;
   blockedUserIds?: string[];
   hiddenContactIds?: string[];
   hiddenConvIds?: string[];

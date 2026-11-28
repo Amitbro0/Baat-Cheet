@@ -24,6 +24,7 @@ import { MediaCheckModal } from './components/MediaCheckModal';
 import { ForwardModal } from './components/ForwardModal';
 import { StatusComposerModal, StatusViewerModal } from './components/StatusModal';
 import { RemoveContactModal } from './components/RemoveContactModal';
+import { AdminPanel } from './components/AdminPanel';
 import { AVATAR_COLORS } from './utils/format';
 import {
   playMessagePop,
@@ -96,6 +97,19 @@ function clearStoredProfile(isNewSession: boolean) {
 
 export default function App() {
   const initialParams = useMemo(() => getInitialSearchParams(), []);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return window.location.hash === '#admin' || params.get('admin') === '1';
+  });
+
+  useEffect(() => {
+    const onHash = () => {
+      const params = new URLSearchParams(window.location.search);
+      setIsAdminRoute(window.location.hash === '#admin' || params.get('admin') === '1');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [savedProfile, setSavedProfile] = useState<SavedProfile | null>(() =>
     readStoredProfile(initialParams.isNewSession)
   );
@@ -590,6 +604,36 @@ export default function App() {
           setMessagesByConv({});
           setUsersMap({});
           showToast('Your ID has been deleted');
+          return;
+        }
+
+        if (evt === 'account:suspended') {
+          clearStoredProfile(initialParams.isNewSession);
+          cleanupCall();
+          setSavedProfile(null);
+          setOnboardingDraft(null);
+          setCurrentUser(null);
+          setActiveConvId(null);
+          setShowProfileEdit(false);
+          setConversations([]);
+          setMessagesByConv({});
+          setUsersMap({});
+          setAuthError(String(payload.message || 'Your account has been suspended by the Admin.'));
+          return;
+        }
+
+        if (evt === 'admin:announcement') {
+          showToast(`Admin Notice: ${String(payload.message || '')}`);
+          return;
+        }
+
+        if (evt === 'user:hidden') {
+          const hiddenId = String(payload.userId || '');
+          setUsersMap((prev) => {
+            const existing = prev[hiddenId];
+            if (!existing) return prev;
+            return { ...prev, [hiddenId]: { ...existing, hiddenFromDirectory: true } };
+          });
           return;
         }
 
@@ -1723,6 +1767,20 @@ export default function App() {
     const hidden = new Set(currentUser?.hiddenContactIds || []);
     return allUsersList.filter((u) => u.id !== currentUser?.id && !hidden.has(u.id));
   }, [allUsersList, currentUser?.id, currentUser?.hiddenContactIds]);
+
+  if (isAdminRoute) {
+    return (
+      <AdminPanel
+        onBack={() => {
+          if (window.location.hash === '#admin') window.location.hash = '';
+          const url = new URL(window.location.href);
+          url.searchParams.delete('admin');
+          window.history.replaceState({}, '', url.toString());
+          setIsAdminRoute(false);
+        }}
+      />
+    );
+  }
 
   if (!savedProfile || !currentUser) {
     return (

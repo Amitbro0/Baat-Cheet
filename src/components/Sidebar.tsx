@@ -156,7 +156,7 @@ export function Sidebar({
     const q = search.trim().toLowerCase();
     const hidden = new Set(currentUser.hiddenContactIds || []);
     return users
-      .filter((u) => u.id !== currentUser.id && !hidden.has(u.id))
+      .filter((u) => u.id !== currentUser.id && !hidden.has(u.id) && !u.hiddenFromDirectory)
       .filter(
         (u) =>
           !q ||

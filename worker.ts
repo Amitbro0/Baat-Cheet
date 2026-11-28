@@ -11,6 +11,20 @@ import type {
 export interface Env {
   ASSETS: Fetcher;
   BAATCHEET_HUB: DurableObjectNamespace<BaatCheetHub>;
+  ADMIN_KEY?: string;
+}
+
+interface AdminSettings {
+  autoDiscoverable: boolean;
+  allowRegistrations: boolean;
+}
+
+interface ActivityLog {
+  id: string;
+  time: number;
+  type: string;
+  actor: string;
+  detail: string;
 }
 
 interface StoreData {
@@ -84,6 +98,12 @@ export class BaatCheetHub extends DurableObject<Env> {
   };
   private pinHashes: Record<string, string> = {};
   private sessionTokens: Record<string, string> = {};
+  private adminTokens: Record<string, number> = {};
+  private adminSettings: AdminSettings = {
+    autoDiscoverable: true,
+    allowRegistrations: true,
+  };
+  private activityLogs: ActivityLog[] = [];
   private activeCalls = new Map<string, CallRecord>();
   private initialized = false;
 
@@ -134,6 +154,12 @@ export class BaatCheetHub extends DurableObject<Env> {
     this.activeCalls = new Map(activeCallList.map((c) => [c.id, c]));
     this.pinHashes = loadKey<Record<string, string>>('pinHashes', {});
     this.sessionTokens = loadKey<Record<string, string>>('sessionTokens', {});
+    this.adminTokens = loadKey<Record<string, number>>('adminTokens', {});
+    this.adminSettings = loadKey<AdminSettings>('adminSettings', {
+      autoDiscoverable: true,
+      allowRegistrations: true,
+    });
+    this.activityLogs = loadKey<ActivityLog[]>('activityLogs', []);
 
     this.store = { users, conversations, messages, calls, statuses };
     this.initialized = true;
@@ -186,6 +212,55 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   private saveSessionTokens() {
     this.saveKey('sessionTokens', this.sessionTokens);
+  }
+
+  private saveAdminTokens() {
+    this.saveKey('adminTokens', this.adminTokens);
+  }
+
+  private saveAdminSettings() {
+    this.saveKey('adminSettings', this.adminSettings);
+  }
+
+  private logActivity(type: string, actor: string, detail: string) {
+    this.activityLogs.unshift({
+      id: crypto.randomUUID(),
+      time: Date.now(),
+      type,
+      actor,
+      detail,
+    });
+    if (this.activityLogs.length > 200) {
+      this.activityLogs.length = 200;
+    }
+    this.saveKey('activityLogs', this.activityLogs);
+  }
+
+  private getVisibleUsersFor(userId: string): UserProfile[] {
+    const convPartnerIds = new Set<string>();
+    for (const conv of Object.values(this.store.conversations)) {
+      if (conv.memberIds.includes(userId)) {
+        for (const mid of conv.memberIds) convPartnerIds.add(mid);
+      }
+    }
+    return Object.values(this.store.users).filter(
+      (u) => u.id === userId || !u.hiddenFromDirectory || convPartnerIds.has(u.id)
+    );
+  }
+
+  private verifyAdminAuth(request: Request): boolean {
+    const auth = request.headers.get('Authorization') || '';
+    const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (!token) return false;
+    const exp = this.adminTokens[token];
+    if (!exp || exp < Date.now()) {
+      if (exp) {
+        delete this.adminTokens[token];
+        this.saveAdminTokens();
+      }
+      return false;
+    }
+    return true;
   }
 
   private getWsUserId(ws: WebSocket): string | null {
@@ -420,6 +495,210 @@ export class BaatCheetHub extends DurableObject<Env> {
       });
     }
 
+    if (url.pathname === '/api/admin/login' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { password?: string };
+      const adminKey = this.env.ADMIN_KEY;
+      if (!adminKey) {
+        return Response.json({ ok: false, error: 'ADMIN_KEY secret is not configured.' }, { status: 500 });
+      }
+      if (!body.password || body.password !== adminKey) {
+        return Response.json({ ok: false, error: 'Invalid Admin Password.' }, { status: 401 });
+      }
+      const token = crypto.randomUUID();
+      this.adminTokens[token] = Date.now() + 24 * 60 * 60 * 1000;
+      this.saveAdminTokens();
+      this.logActivity('admin:login', 'Admin', 'Admin logged into control panel');
+      return Response.json({ ok: true, token });
+    }
+
+    if (url.pathname.startsWith('/api/admin/')) {
+      if (!this.verifyAdminAuth(request)) {
+        return Response.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+      }
+
+      if (url.pathname === '/api/admin/dashboard' && request.method === 'GET') {
+        const usersList = Object.values(this.store.users).map((u) => {
+          const msgCount = Object.values(this.store.messages).reduce(
+            (acc, list) => acc + list.filter((m) => m.senderId === u.id).length,
+            0
+          );
+          return {
+            ...u,
+            online: this.isUserOnline(u.id),
+            messageCount: msgCount,
+          };
+        });
+
+        const convsList = Object.values(this.store.conversations)
+          .filter((c) => c.type !== 'self')
+          .map((c) => ({
+            ...c,
+            messageCount: (this.store.messages[c.id] || []).length,
+            memberNames: c.memberIds.map((id) => this.store.users[id]?.name || id),
+          }))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+
+        const totalMessages = Object.values(this.store.messages).reduce((acc, l) => acc + l.length, 0);
+
+        return Response.json({
+          ok: true,
+          stats: {
+            totalUsers: usersList.length,
+            onlineUsers: usersList.filter((u) => u.online).length,
+            suspendedUsers: usersList.filter((u) => u.suspended).length,
+            hiddenUsers: usersList.filter((u) => u.hiddenFromDirectory).length,
+            totalConversations: convsList.length,
+            totalMessages,
+            activeCalls: this.activeCalls.size,
+            activeStatuses: this.getActiveStatuses().length,
+          },
+          settings: this.adminSettings,
+          users: usersList,
+          conversations: convsList,
+          statuses: this.getActiveStatuses(),
+          activityLogs: this.activityLogs,
+        });
+      }
+
+      if (url.pathname === '/api/admin/user/toggle-directory' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { userId?: string; hiddenFromDirectory?: boolean };
+        const user = body.userId ? this.store.users[body.userId] : undefined;
+        if (!user) return Response.json({ ok: false, error: 'User not found' }, { status: 404 });
+
+        user.hiddenFromDirectory = Boolean(body.hiddenFromDirectory);
+        this.saveUsers();
+        if (user.hiddenFromDirectory) {
+          this.broadcastAll('user:hidden', { userId: user.id }, user.id);
+        } else {
+          this.broadcastAll('user:updated', { user });
+        }
+        this.logActivity(
+          'admin:directory',
+          'Admin',
+          `${user.name} (${user.code}) ${user.hiddenFromDirectory ? 'hidden from' : 'shown in'} contacts`
+        );
+        return Response.json({ ok: true, user });
+      }
+
+      if (url.pathname === '/api/admin/user/toggle-suspend' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { userId?: string; suspended?: boolean };
+        const user = body.userId ? this.store.users[body.userId] : undefined;
+        if (!user) return Response.json({ ok: false, error: 'User not found' }, { status: 404 });
+
+        user.suspended = Boolean(body.suspended);
+        this.saveUsers();
+        if (user.suspended) {
+          for (const ws of this.ctx.getWebSockets()) {
+            if (this.getWsUserId(ws) === user.id) {
+              try {
+                ws.send(JSON.stringify({ event: 'account:suspended', payload: { message: 'Your account was suspended by Admin.' } }));
+                ws.serializeAttachment({ userId: null } satisfies WsAttachment);
+                ws.close(1008, 'Suspended');
+              } catch {
+                // Ignore
+              }
+            }
+          }
+          user.online = false;
+          this.saveUsers();
+        }
+        this.broadcastAll('user:updated', { user });
+        this.logActivity(
+          'admin:suspend',
+          'Admin',
+          `${user.name} (${user.code}) ${user.suspended ? 'suspended' : 'unsuspended'}`
+        );
+        return Response.json({ ok: true, user });
+      }
+
+      if (url.pathname === '/api/admin/user/reset-pin' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { userId?: string; newPin?: string };
+        const user = body.userId ? this.store.users[body.userId] : undefined;
+        if (!user) return Response.json({ ok: false, error: 'User not found' }, { status: 404 });
+        const pin = (body.newPin || '').trim();
+        if (pin.length < 4) return Response.json({ ok: false, error: 'PIN must be at least 4 characters' }, { status: 400 });
+
+        this.pinHashes[user.id] = await hashPin(user.id, pin);
+        delete this.sessionTokens[user.id];
+        this.savePinHashes();
+        this.saveSessionTokens();
+        this.logActivity('admin:reset-pin', 'Admin', `Reset PIN for ${user.name} (${user.code})`);
+        return Response.json({ ok: true });
+      }
+
+      if (url.pathname === '/api/admin/user/delete' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { userId?: string };
+        const user = body.userId ? this.store.users[body.userId] : undefined;
+        if (!user) return Response.json({ ok: false, error: 'User not found' }, { status: 404 });
+        const label = `${user.name} (${user.code})`;
+        this.permanentlyDeleteUser(user.id);
+        this.logActivity('admin:delete-user', 'Admin', `Permanently deleted ${label}`);
+        return Response.json({ ok: true });
+      }
+
+      if (url.pathname === '/api/admin/settings' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Partial<AdminSettings>;
+        if (typeof body.autoDiscoverable === 'boolean') {
+          this.adminSettings.autoDiscoverable = body.autoDiscoverable;
+        }
+        if (typeof body.allowRegistrations === 'boolean') {
+          this.adminSettings.allowRegistrations = body.allowRegistrations;
+        }
+        this.saveAdminSettings();
+        this.logActivity(
+          'admin:settings',
+          'Admin',
+          `Updated settings: autoDiscoverable=${this.adminSettings.autoDiscoverable}, allowRegistrations=${this.adminSettings.allowRegistrations}`
+        );
+        return Response.json({ ok: true, settings: this.adminSettings });
+      }
+
+      if (url.pathname === '/api/admin/conversation/messages' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { conversationId?: string };
+        const convId = body.conversationId || '';
+        const msgs = (this.store.messages[convId] || []).slice(-50);
+        return Response.json({ ok: true, messages: msgs });
+      }
+
+      if (url.pathname === '/api/admin/conversation/delete' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { conversationId?: string };
+        const convId = body.conversationId || '';
+        const conv = this.store.conversations[convId];
+        if (!conv) return Response.json({ ok: false, error: 'Conversation not found' }, { status: 404 });
+        for (const mid of conv.memberIds) {
+          this.sendToUser(mid, 'conv:removed', { conversationId: convId });
+        }
+        delete this.store.conversations[convId];
+        delete this.store.messages[convId];
+        this.saveConversations();
+        this.saveMessages(convId);
+        this.logActivity('admin:delete-conv', 'Admin', `Deleted conversation ${conv.name || convId}`);
+        return Response.json({ ok: true });
+      }
+
+      if (url.pathname === '/api/admin/status/delete' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { statusId?: string };
+        const idx = this.store.statuses.findIndex((s) => s.id === body.statusId);
+        if (idx === -1) return Response.json({ ok: false, error: 'Status not found' }, { status: 404 });
+        const removed = this.store.statuses.splice(idx, 1)[0];
+        this.saveStatuses();
+        this.broadcastAll('status:deleted', { statusId: removed.id });
+        this.logActivity('admin:delete-status', 'Admin', `Deleted status ${removed.id}`);
+        return Response.json({ ok: true });
+      }
+
+      if (url.pathname === '/api/admin/broadcast' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as { message?: string };
+        const msg = (body.message || '').trim();
+        if (!msg) return Response.json({ ok: false, error: 'Message required' }, { status: 400 });
+        this.broadcastAll('admin:announcement', { message: msg });
+        this.logActivity('admin:broadcast', 'Admin', `Broadcast: "${msg.slice(0, 80)}"`);
+        return Response.json({ ok: true });
+      }
+
+      return Response.json({ ok: false, error: 'Unknown admin endpoint' }, { status: 404 });
+    }
+
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected WebSocket upgrade', { status: 426 });
@@ -505,9 +784,19 @@ export class BaatCheetHub extends DurableObject<Env> {
           this.pinHashes[found.id] = await hashPin(found.id, rawPin);
           this.savePinHashes();
         }
+        if (found.suspended) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Your account has been suspended by the Admin.' },
+            })
+          );
+          return;
+        }
         found.online = true;
         found.lastSeen = Date.now();
         user = found;
+        this.logActivity('user:login', `${found.name} (${found.code})`, 'Logged into account');
       } else if (mode === 'reconnect') {
         const requestedId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
         const existingUser = requestedId ? this.store.users[requestedId] : undefined;
@@ -516,6 +805,15 @@ export class BaatCheetHub extends DurableObject<Env> {
             JSON.stringify({
               event: 'auth:error',
               payload: { message: 'Account not found. Please log in or create an account.' },
+            })
+          );
+          return;
+        }
+        if (existingUser.suspended) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'Your account has been suspended by the Admin.' },
             })
           );
           return;
@@ -535,6 +833,15 @@ export class BaatCheetHub extends DurableObject<Env> {
         existingUser.lastSeen = Date.now();
         user = existingUser;
       } else {
+        if (!this.adminSettings.allowRegistrations) {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:error',
+              payload: { message: 'New registrations are currently paused by the Admin.' },
+            })
+          );
+          return;
+        }
         if (rawHandle.length < 3) {
           ws.send(
             JSON.stringify({
@@ -596,12 +903,14 @@ export class BaatCheetHub extends DurableObject<Env> {
           avatarColor,
           online: true,
           lastSeen: Date.now(),
+          hiddenFromDirectory: !this.adminSettings.autoDiscoverable,
           blockedUserIds: [],
           hiddenContactIds: [],
           hiddenConvIds: [],
         };
         this.pinHashes[user.id] = await hashPin(user.id, rawPin);
         this.savePinHashes();
+        this.logActivity('user:register', `${user.name} (${user.code})`, 'Created new account');
       }
 
       const sessionToken =
@@ -657,7 +966,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           payload: {
             user,
             sessionToken,
-            users: Object.values(this.store.users),
+            users: this.getVisibleUsersFor(user.id),
             conversations: this.getUserConversations(user.id),
             messagesByConv: this.getMessagesForUser(user.id),
             calls: this.getCallsForUser(user.id),
@@ -666,7 +975,9 @@ export class BaatCheetHub extends DurableObject<Env> {
         })
       );
 
-      this.broadcastAll('user:updated', { user }, user.id);
+      if (!user.hiddenFromDirectory) {
+        this.broadcastAll('user:updated', { user }, user.id);
+      }
       return;
     }
 
@@ -1622,7 +1933,7 @@ export class BaatCheetHub extends DurableObject<Env> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/ws' || url.pathname === '/api/health') {
+    if (url.pathname === '/ws' || url.pathname.startsWith('/api/')) {
       const id = env.BAATCHEET_HUB.idFromName('global-hub');
       const stub = env.BAATCHEET_HUB.get(id);
       return stub.fetch(request);
