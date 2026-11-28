@@ -1,0 +1,19 @@
+{
+  "name": "BaatCheet — Video, Audio & Instant Chat",
+  "short_name": "BaatCheet",
+  "description": "Real-time messaging, voice notes, audio calls, HD video calls, and screen sharing.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#111B21",
+  "theme_color": "#008069",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

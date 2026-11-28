@@ -101,6 +101,24 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return window.location.hash === '#admin' || params.get('admin') === '1';
   });
+  const [installPromptEvent, setInstallPromptEvent] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        }
+      );
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
 
   useEffect(() => {
     const onHash = () => {
@@ -1913,6 +1931,16 @@ export default function App() {
           onDeleteChat={(convId) => {
             sendWs('conv:delete', { conversationId: convId });
             showToast('Chat deleted');
+          }}
+          canInstallApp={Boolean(installPromptEvent)}
+          onInstallApp={async () => {
+            if (!installPromptEvent) return;
+            await installPromptEvent.prompt();
+            const choice = await installPromptEvent.userChoice;
+            if (choice.outcome === 'accepted') {
+              setInstallPromptEvent(null);
+              showToast('Installing BaatCheet App...');
+            }
           }}
         />
       </div>

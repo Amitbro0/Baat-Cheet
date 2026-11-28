@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BaatCheet</string>
+    <string name="title_activity_main">BaatCheet</string>
+    <string name="package_name">com.amitbro0.baatcheet</string>
+    <string name="custom_url_scheme">com.amitbro0.baatcheet</string>
+</resources>

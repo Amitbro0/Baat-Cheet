@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   ExternalLink,
   Copy,
+  Download,
   Mic,
   Image as ImageIcon,
   FileText,
@@ -65,6 +66,8 @@ interface SidebarProps {
   onViewStatuses: (posts: StatusPost[], startIndex: number) => void;
   onRequestRemoveContact: (contact: UserProfile) => void;
   onDeleteChat: (convId: string) => void;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
 }
 
 export function Sidebar({
@@ -95,6 +98,8 @@ export function Sidebar({
   onViewStatuses,
   onRequestRemoveContact,
   onDeleteChat,
+  canInstallApp,
+  onInstallApp,
 }: SidebarProps) {
   const [search, setSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all');
@@ -267,6 +272,17 @@ export function Sidebar({
         </div>
 
         <div className="flex flex-col items-center gap-2">
+          {canInstallApp && onInstallApp && (
+            <button
+              type="button"
+              onClick={onInstallApp}
+              aria-label="Install BaatCheet App"
+              title="Install BaatCheet App"
+              className="w-11 h-11 rounded-xl bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] hover:bg-[#00A884]/25 flex items-center justify-center transition-colors"
+            >
+              <Download className="w-5 h-5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenMediaCheck}
