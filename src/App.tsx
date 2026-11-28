@@ -420,13 +420,41 @@ export default function App() {
     }
   }, []);
 
-  // Enumerate audio output devices (Speaker / Headphones / Bluetooth) when a call is active
+  const pickSinkForMode = useCallback(
+    (devices: MediaDeviceInfo[], mode: 'speaker' | 'normal'): string => {
+      if (devices.length === 0) return '';
+      if (mode === 'normal') {
+        const earpieceOrHeadset = devices.find((d) =>
+          /earpiece|handset|headset|headphone|bluetooth|ear|airpods|buds/i.test(d.label)
+        );
+        if (earpieceOrHeadset) return earpieceOrHeadset.deviceId;
+        const comms = devices.find((d) => d.deviceId === 'communications');
+        if (comms) return comms.deviceId;
+      } else {
+        const loudspeaker = devices.find(
+          (d) =>
+            /speaker|loudspeaker/i.test(d.label) &&
+            !/earpiece|headset|headphone|bluetooth/i.test(d.label)
+        );
+        if (loudspeaker) return loudspeaker.deviceId;
+      }
+      return '';
+    },
+    []
+  );
+
+  // Enumerate audio output devices (Speaker / Earpiece / Headphones / Bluetooth) when a call is active
   useEffect(() => {
     if (!callState || !navigator.mediaDevices?.enumerateDevices) return;
     const refreshDevices = async () => {
       try {
         const list = await navigator.mediaDevices.enumerateDevices();
-        setAudioDevices(list.filter((d) => d.kind === 'audiooutput'));
+        const outputs = list.filter((d) => d.kind === 'audiooutput');
+        setAudioDevices(outputs);
+        const autoSink = pickSinkForMode(outputs, speakerMode);
+        if (autoSink) {
+          setSelectedSinkId(autoSink);
+        }
       } catch {
         // Ignore
       }
@@ -436,7 +464,7 @@ export default function App() {
     return () => {
       navigator.mediaDevices.removeEventListener?.('devicechange', refreshDevices);
     };
-  }, [callState?.callId]);
+  }, [callState?.callId, speakerMode, pickSinkForMode]);
 
   // Monitor WebRTC network connection quality while connected
   useEffect(() => {
@@ -1517,7 +1545,9 @@ export default function App() {
   const handleToggleSpeaker = () => {
     setSpeakerMode((prev) => {
       const next = prev === 'speaker' ? 'normal' : 'speaker';
-      showToast(next === 'speaker' ? 'Speaker ON' : 'Normal / Earpiece mode');
+      const matchedSink = pickSinkForMode(audioDevices, next);
+      setSelectedSinkId(matchedSink);
+      showToast(next === 'speaker' ? 'Loudspeaker ON' : 'Normal / Earpiece mode');
       return next;
     });
   };

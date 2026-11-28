@@ -194,10 +194,10 @@ function AudioElement({
     if (!el) return;
 
     el.muted = mutedByHold;
-    el.volume = mutedByHold ? 0 : speakerMode === 'speaker' ? 1.0 : 0.48;
+    el.volume = mutedByHold ? 0 : speakerMode === 'speaker' ? 1.0 : selectedSinkId ? 0.9 : 0.45;
 
-    if (typeof el.setSinkId === 'function' && selectedSinkId) {
-      el.setSinkId(selectedSinkId).catch(() => {});
+    if (typeof el.setSinkId === 'function') {
+      el.setSinkId(selectedSinkId || 'default').catch(() => {});
     }
   }, [speakerMode, selectedSinkId, mutedByHold]);
 
