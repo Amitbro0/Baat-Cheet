@@ -321,9 +321,9 @@ export function Sidebar({
       </nav>
 
       {/* Main List Column */}
-      <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0">
-        {/* Top Bar */}
-        <header className="h-16 px-4 bg-white dark:bg-[#111B21] flex items-center justify-between gap-2 shrink-0">
+      <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0 bg-white dark:bg-[#111B21]">
+        {/* Top Bar (Emerald Chat #075E54) */}
+        <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -338,11 +338,11 @@ export function Sidebar({
                 size="sm"
               />
             </button>
-            <h1 className="text-xl font-bold text-[#111B21] dark:text-[#E9EDEF] tracking-tight truncate">
+            <h1 className="text-xl font-bold text-white tracking-tight truncate">
               {activeTab === 'chats'
                 ? 'BaatCheet'
                 : activeTab === 'status'
-                ? 'Status'
+                ? 'Updates'
                 : activeTab === 'calls'
                 ? 'Calls'
                 : 'Contacts'}
@@ -355,7 +355,7 @@ export function Sidebar({
               onClick={onOpenNewGroup}
               aria-label="New group"
               title="New group"
-              className="w-10 h-10 rounded-full hover:bg-[#F0F2F5] dark:hover:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center transition-colors"
+              className="w-10 h-10 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
             >
               <UserPlus className="w-5 h-5" />
             </button>
@@ -364,7 +364,7 @@ export function Sidebar({
               onClick={onCopyInviteLink}
               aria-label="Share invite link"
               title="Copy invite link"
-              className="w-10 h-10 rounded-full hover:bg-[#F0F2F5] dark:hover:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center transition-colors"
+              className="w-10 h-10 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
             >
               <Share2 className="w-5 h-5" />
             </button>
@@ -372,7 +372,7 @@ export function Sidebar({
               type="button"
               onClick={onToggleDark}
               aria-label="Toggle theme"
-              className="md:hidden w-10 h-10 rounded-full hover:bg-[#F0F2F5] dark:hover:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center transition-colors"
+              className="md:hidden w-10 h-10 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
             >
               {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
             </button>
@@ -381,9 +381,9 @@ export function Sidebar({
 
         {/* Search Input */}
         {activeTab !== 'status' && (
-          <div className="px-3 pb-2.5 shrink-0">
-            <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
-              <Search className="w-4 h-4 text-[#54656F] dark:text-[#8696A0] shrink-0" />
+          <div className="px-3 pt-2.5 pb-2.5 shrink-0 bg-white dark:bg-[#111B21]">
+            <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#EAF5FE] dark:bg-[#202C33]">
+              <Search className="w-4 h-4 text-[#3F4946] dark:text-[#8696A0] shrink-0" />
               <input
                 type="text"
                 value={search}
@@ -393,7 +393,7 @@ export function Sidebar({
                     ? 'Search name, @username or mobile...'
                     : 'Search or start a new chat'
                 }
-                className="flex-1 bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
+                className="flex-1 bg-transparent text-sm text-[#131D23] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
               />
             </div>
 
@@ -404,10 +404,10 @@ export function Sidebar({
                     key={f}
                     type="button"
                     onClick={() => setChatFilter(f)}
-                    className={`px-3 py-1 rounded-lg text-xs font-medium capitalize transition-colors ${
+                    className={`px-3.5 py-1 rounded-full text-xs font-medium capitalize transition-colors ${
                       chatFilter === f
-                        ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
-                        : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF]'
+                        ? 'bg-[#8CF1E1]/70 text-[#00453D] dark:bg-[#00A884]/25 dark:text-[#25D366] font-semibold'
+                        : 'bg-[#E5EFF8] dark:bg-[#202C33] text-[#3F4946] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF]'
                     }`}
                   >
                     {f}

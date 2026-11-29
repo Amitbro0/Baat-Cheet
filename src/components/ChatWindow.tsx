@@ -550,13 +550,13 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className="h-16 px-3 sm:px-4 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative">
+          <header className="h-16 px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative shadow-xs">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={onBackMobile}
                 aria-label="Back to chats"
-                className="md:hidden w-10 h-10 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] shrink-0"
+                className="md:hidden w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white shrink-0"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -578,16 +578,16 @@ export function ChatWindow({
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <h2 className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate group-hover:underline">
+                    <h2 className="text-[15px] font-semibold text-white truncate group-hover:underline">
                       {headerTitle}
                     </h2>
-                    {isMuted && <BellOff className="w-3.5 h-3.5 text-[#8696A0] shrink-0" />}
+                    {isMuted && <BellOff className="w-3.5 h-3.5 text-white/70 shrink-0" />}
                   </div>
                   <p
                     className={`text-xs truncate ${
                       typingEntries.length > 0 || (conversation.type === 'dm' && peerUser?.online)
-                        ? 'text-[#00A884] font-medium'
-                        : 'text-[#667781] dark:text-[#8696A0]'
+                        ? 'text-[#8DD5C8] font-medium'
+                        : 'text-white/75 dark:text-[#8696A0]'
                     }`}
                   >
                     {headerSubtitle}
@@ -604,7 +604,7 @@ export function ChatWindow({
                     onClick={() => onStartCall('video')}
                     aria-label="Start video call"
                     title="Video call"
-                    className="w-10 h-10 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:text-[#00A884] transition-colors"
+                    className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
                   >
                     <Video className="w-5 h-5" />
                   </button>
@@ -613,7 +613,7 @@ export function ChatWindow({
                     onClick={() => onStartCall('audio')}
                     aria-label="Start audio call"
                     title="Voice call"
-                    className="w-10 h-10 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] hover:text-[#00A884] transition-colors"
+                    className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
                   >
                     <Phone className="w-5 h-5" />
                   </button>
@@ -629,8 +629,8 @@ export function ChatWindow({
                 title="Search messages"
                 className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
                   searchOpen
-                    ? 'bg-[#00A884]/15 text-[#00A884]'
-                    : 'hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                    ? 'bg-white/20 text-white'
+                    : 'hover:bg-white/15 text-white/90 hover:text-white'
                 }`}
               >
                 <Search className="w-5 h-5" />
@@ -640,7 +640,7 @@ export function ChatWindow({
                 onClick={() => setHeaderMenuOpen((v) => !v)}
                 aria-label="Chat options"
                 title="More options"
-                className="w-10 h-10 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1]"
+                className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
@@ -933,8 +933,8 @@ export function ChatWindow({
                   <div
                     className={`relative max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(11,20,26,0.12)] ${
                       isMine
-                        ? 'bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs'
-                        : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-xs'
+                        ? 'bg-[#E7FFDB] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
+                        : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
                     }`}
                   >
                     {/* Always-accessible WhatsApp Dropdown Chevron + Quick React */}
