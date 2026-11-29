@@ -31,12 +31,24 @@ import {
   MapPin,
   ContactRound,
   Eye,
+  Camera,
+  MoreVertical,
+  Lock,
+  Link2,
+  Pencil,
+  KeyRound,
+  Shield,
+  Palette,
+  Heart,
+  ChevronRight,
+  Building2,
+  PlusSquare,
 } from 'lucide-react';
 import type { CallRecord, ChatMessage, Conversation, StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
 import { formatCallDuration, formatLastSeen, formatListTime, formatMessageTime } from '../utils/format';
 
-export type SidebarTab = 'chats' | 'status' | 'calls' | 'contacts';
+export type SidebarTab = 'chats' | 'status' | 'communities' | 'calls' | 'contacts' | 'settings';
 
 interface SidebarProps {
   currentUser: UserProfile;
@@ -102,7 +114,10 @@ export function Sidebar({
   onInstallApp,
 }: SidebarProps) {
   const [search, setSearch] = useState('');
+  const [showSearchBar, setShowSearchBar] = useState(true);
+  const [showTopMenu, setShowTopMenu] = useState(false);
   const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all');
+  const [callsFilter, setCallsFilter] = useState<'all' | 'missed'>('all');
   const [joinCode, setJoinCode] = useState('');
 
   const getConvTitle = (conv: Conversation): string => {
@@ -191,6 +206,18 @@ export function Sidebar({
     return Array.from(map.entries());
   }, [statuses, currentUser.id]);
 
+  const groupConversations = useMemo(
+    () => conversations.filter((c) => c.type === 'group'),
+    [conversations]
+  );
+
+  const filteredCalls = useMemo(() => {
+    if (callsFilter === 'missed') {
+      return calls.filter((c) => c.status === 'missed' || c.status === 'declined');
+    }
+    return calls;
+  }, [calls, callsFilter]);
+
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCode.trim()) return;
@@ -244,6 +271,20 @@ export function Sidebar({
 
           <button
             type="button"
+            onClick={() => onSelectTab('communities')}
+            aria-label="Communities"
+            title="Communities"
+            className={`w-11 h-11 rounded-xl flex items-center justify-center transition-colors ${
+              activeTab === 'communities'
+                ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <Building2 className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => onSelectTab('calls')}
             aria-label="Calls"
             title="Calls"
@@ -285,10 +326,14 @@ export function Sidebar({
           )}
           <button
             type="button"
-            onClick={onOpenMediaCheck}
-            aria-label="Test Camera and Microphone"
-            title="Test Camera & Mic"
-            className="w-11 h-11 rounded-xl text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-colors"
+            onClick={() => onSelectTab('settings')}
+            aria-label="Settings"
+            title="Settings"
+            className={`w-11 h-11 rounded-xl flex items-center justify-center transition-colors ${
+              activeTab === 'settings'
+                ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
           >
             <SlidersHorizontal className="w-5 h-5" />
           </button>
@@ -321,15 +366,108 @@ export function Sidebar({
       </nav>
 
       {/* Main List Column */}
-      <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0 bg-white dark:bg-[#111B21]">
+      <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
         {/* Top Bar (Emerald Chat #075E54) */}
-        <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs">
+        <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
           <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="text-xl font-bold text-white tracking-tight truncate">
+              {activeTab === 'chats'
+                ? 'BaatCheet'
+                : activeTab === 'status'
+                ? 'Updates'
+                : activeTab === 'communities'
+                ? 'Communities'
+                : activeTab === 'calls'
+                ? 'Calls'
+                : activeTab === 'settings'
+                ? 'Settings'
+                : 'Contacts'}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
-              onClick={onOpenProfile}
-              className="md:hidden shrink-0"
-              aria-label="Edit profile"
+              onClick={onOpenCreateStatus}
+              aria-label="Camera / Add Status"
+              title="Add Status"
+              className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
+            >
+              <Camera className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSearchBar((v) => !v)}
+              aria-label="Toggle search"
+              title="Search"
+              className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
+            >
+              <Search className="w-5 h-5" />
+            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowTopMenu((v) => !v)}
+                aria-label="Menu"
+                title="More options"
+                className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
+              >
+                <MoreVertical className="w-5 h-5" />
+              </button>
+              {showTopMenu && (
+                <div
+                  onClick={() => setShowTopMenu(false)}
+                  className="absolute right-0 top-11 w-48 rounded-xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-xl border border-black/10 dark:border-white/10 py-1.5 text-sm z-40"
+                >
+                  <button
+                    type="button"
+                    onClick={onOpenNewGroup}
+                    className="w-full px-4 py-2 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] flex items-center gap-2.5"
+                  >
+                    <UserPlus className="w-4 h-4 text-[#008069]" />
+                    <span>New group</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('contacts')}
+                    className="w-full px-4 py-2 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] flex items-center gap-2.5"
+                  >
+                    <Users className="w-4 h-4 text-[#008069]" />
+                    <span>Contacts & Join ID</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCopyInviteLink}
+                    className="w-full px-4 py-2 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] flex items-center gap-2.5"
+                  >
+                    <Share2 className="w-4 h-4 text-[#008069]" />
+                    <span>Invite a friend</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleDark}
+                    className="w-full px-4 py-2 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] flex items-center gap-2.5"
+                  >
+                    {darkMode ? <Sun className="w-4 h-4 text-[#008069]" /> : <Moon className="w-4 h-4 text-[#008069]" />}
+                    <span>{darkMode ? 'Light theme' : 'Dark theme'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTab('settings')}
+                    className="w-full px-4 py-2 text-left hover:bg-[#F5F6F6] dark:hover:bg-[#182229] flex items-center gap-2.5"
+                  >
+                    <SlidersHorizontal className="w-4 h-4 text-[#008069]" />
+                    <span>Settings</span>
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectTab('settings')}
+              className="ml-1 shrink-0 rounded-full ring-2 ring-white/30 hover:ring-white transition-all"
+              aria-label="Settings & Profile"
+              title="Settings & Profile"
             >
               <Avatar
                 name={currentUser.name}
@@ -338,49 +476,11 @@ export function Sidebar({
                 size="sm"
               />
             </button>
-            <h1 className="text-xl font-bold text-white tracking-tight truncate">
-              {activeTab === 'chats'
-                ? 'BaatCheet'
-                : activeTab === 'status'
-                ? 'Updates'
-                : activeTab === 'calls'
-                ? 'Calls'
-                : 'Contacts'}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenNewGroup}
-              aria-label="New group"
-              title="New group"
-              className="w-10 h-10 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
-            >
-              <UserPlus className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onCopyInviteLink}
-              aria-label="Share invite link"
-              title="Copy invite link"
-              className="w-10 h-10 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
-            >
-              <Share2 className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleDark}
-              aria-label="Toggle theme"
-              className="md:hidden w-10 h-10 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
-            >
-              {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-            </button>
           </div>
         </header>
 
         {/* Search Input */}
-        {activeTab !== 'status' && (
+        {showSearchBar && activeTab !== 'status' && activeTab !== 'communities' && activeTab !== 'settings' && (
           <div className="px-3 pt-2.5 pb-2.5 shrink-0 bg-white dark:bg-[#111B21]">
             <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#EAF5FE] dark:bg-[#202C33]">
               <Search className="w-4 h-4 text-[#3F4946] dark:text-[#8696A0] shrink-0" />
@@ -645,13 +745,22 @@ export function Sidebar({
                   </button>
                 </div>
               </div>
+              <div className="py-5 px-4 flex items-center justify-center gap-1.5 text-[11px] text-[#667781] dark:text-[#8696A0] pb-20">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Your personal messages are</span>
+                <span className="text-[#008069] dark:text-[#25D366] font-medium">end-to-end encrypted</span>
+              </div>
             </>
           )}
 
-          {/* STATUS TAB */}
+          {/* UPDATES / STATUS TAB */}
           {activeTab === 'status' && (
-            <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
-              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="pb-20">
+              <div className="px-4 pt-3 pb-1 flex items-center justify-between">
+                <h2 className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF]">Status</h2>
+              </div>
+
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -692,14 +801,83 @@ export function Sidebar({
                   </div>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={onOpenCreateStatus}
-                  className="px-3 py-1.5 rounded-lg bg-[#00A884] hover:bg-[#008f6f] text-white text-xs font-semibold"
-                >
-                  Add
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onOpenCreateStatus}
+                    title="Text Status"
+                    className="w-9 h-9 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-black/10 text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenCreateStatus}
+                    title="Photo Status"
+                    className="w-9 h-9 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-black/10 text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+
+              {otherStatusesByUser.length > 0 && (
+                <div className="px-4 pt-2 pb-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11px] font-semibold tracking-wider text-[#667781] dark:text-[#8696A0] uppercase">
+                      Recent Updates
+                    </span>
+                    <span className="text-xs font-medium text-[#008069] dark:text-[#25D366]">
+                      {otherStatusesByUser.length} active
+                    </span>
+                  </div>
+                  <div className="flex gap-2.5 overflow-x-auto pb-1">
+                    {otherStatusesByUser.map(([uid, posts]) => {
+                      const author = usersMap[uid];
+                      const hasUnviewed = posts.some((p) => !p.viewedBy.includes(currentUser.id));
+                      const latest = posts[posts.length - 1];
+                      return (
+                        <button
+                          key={`card-${uid}`}
+                          type="button"
+                          onClick={() => onViewStatuses(posts, 0)}
+                          className="relative w-24 h-36 rounded-2xl overflow-hidden shrink-0 bg-[#202C33] text-left group shadow-xs"
+                          style={
+                            latest.kind === 'text'
+                              ? { backgroundColor: latest.bgColor || '#075E54' }
+                              : undefined
+                          }
+                        >
+                          {latest.kind === 'image' && latest.mediaUrl && (
+                            <img
+                              src={latest.mediaUrl}
+                              alt={author?.name || 'Status'}
+                              className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25" />
+                          <div
+                            className={`absolute top-2 left-2 rounded-full p-0.5 ring-2 ${
+                              hasUnviewed ? 'ring-[#25D366]' : 'ring-white/60'
+                            }`}
+                          >
+                            <Avatar
+                              name={author?.name || 'Contact'}
+                              avatarUrl={author?.avatarUrl}
+                              color={author?.avatarColor}
+                              size="sm"
+                            />
+                          </div>
+                          <div className="absolute bottom-2 left-2 right-2 text-white">
+                            <p className="text-[11px] font-semibold truncate">{author?.name || 'Contact'}</p>
+                            <p className="text-[10px] text-white/80">{formatMessageTime(latest.createdAt)}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {otherStatusesByUser.length === 0 ? (
                 <div className="p-8 text-center space-y-2">
@@ -711,48 +889,160 @@ export function Sidebar({
                   </p>
                 </div>
               ) : (
-                otherStatusesByUser.map(([uid, posts]) => {
-                  const author = usersMap[uid];
-                  const hasUnviewed = posts.some((p) => !p.viewedBy.includes(currentUser.id));
-                  const latest = posts[posts.length - 1];
-                  return (
-                    <button
-                      key={uid}
-                      type="button"
-                      onClick={() => onViewStatuses(posts, 0)}
-                      className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
-                    >
-                      <div
-                        className={`p-0.5 rounded-full ring-2 ${
-                          hasUnviewed ? 'ring-[#25D366]' : 'ring-[#8696A0]/40'
-                        }`}
+                <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+                  {otherStatusesByUser.map(([uid, posts]) => {
+                    const author = usersMap[uid];
+                    const hasUnviewed = posts.some((p) => !p.viewedBy.includes(currentUser.id));
+                    const latest = posts[posts.length - 1];
+                    return (
+                      <button
+                        key={uid}
+                        type="button"
+                        onClick={() => onViewStatuses(posts, 0)}
+                        className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
                       >
-                        <Avatar
-                          name={author?.name || 'Contact'}
-                          avatarUrl={author?.avatarUrl}
-                          color={author?.avatarColor}
-                          size="md"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                          {author?.name || 'Contact'}
-                        </p>
-                        <p className="text-xs text-[#667781] dark:text-[#8696A0] font-mono-nums">
-                          {formatMessageTime(latest.createdAt)}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })
+                        <div
+                          className={`p-0.5 rounded-full ring-2 ${
+                            hasUnviewed ? 'ring-[#25D366]' : 'ring-[#8696A0]/40'
+                          }`}
+                        >
+                          <Avatar
+                            name={author?.name || 'Contact'}
+                            avatarUrl={author?.avatarUrl}
+                            color={author?.avatarColor}
+                            size="md"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                            {author?.name || 'Contact'}
+                          </p>
+                          <p className="text-xs text-[#667781] dark:text-[#8696A0] font-mono-nums">
+                            {formatMessageTime(latest.createdAt)}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* COMMUNITIES TAB */}
+          {activeTab === 'communities' && (
+            <div className="p-4 space-y-4 pb-20">
+              <div className="rounded-2xl bg-[#EAF5FE] dark:bg-[#202C33] p-5 text-center space-y-3 border border-black/5 dark:border-white/5">
+                <div className="w-16 h-16 rounded-2xl bg-[#075E54] text-white flex items-center justify-center mx-auto shadow-sm">
+                  <Building2 className="w-8 h-8" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-[#131D23] dark:text-[#E9EDEF]">
+                    Stay connected with a community
+                  </h2>
+                  <p className="text-xs text-[#3F4946] dark:text-[#8696A0] leading-relaxed">
+                    Communities bring members together in topic-based groups, making it effortless to organize discussions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenNewGroup}
+                  className="w-full py-2.5 px-4 rounded-full bg-[#00453D] hover:bg-[#075E54] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Start your community</span>
+                </button>
+              </div>
+
+              {groupConversations.length > 0 && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0] px-1">
+                    Your Groups & Communities ({groupConversations.length})
+                  </p>
+                  {groupConversations.map((grp) => {
+                    const list = messagesByConv[grp.id] || [];
+                    const lastMsg = list[list.length - 1];
+                    return (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        onClick={() => onSelectConv(grp.id)}
+                        className="w-full text-left rounded-2xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 p-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942] transition-colors space-y-2 shadow-2xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar name={grp.name || 'Group'} size="md" isGroup />
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                {grp.name || 'Group'}
+                              </p>
+                              <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                                {grp.memberIds.length} members {grp.groupCode ? `· ${grp.groupCode}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[#8696A0] shrink-0" />
+                        </div>
+                        {lastMsg && (
+                          <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate pl-1">
+                            <span className="font-medium text-[#008069] dark:text-[#25D366]">
+                              {lastMsg.senderName}:
+                            </span>{' '}
+                            {lastMsg.text || `[${lastMsg.kind}]`}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
 
           {/* CALLS TAB */}
           {activeTab === 'calls' && (
-            <>
-              {calls.length === 0 ? (
+            <div className="pb-20">
+              <div className="px-4 pt-3 pb-2 flex items-center gap-2">
+                {(['all', 'missed'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setCallsFilter(f)}
+                    className={`px-3.5 py-1 rounded-full text-xs font-medium capitalize transition-colors ${
+                      callsFilter === f
+                        ? 'bg-[#8CF1E1]/70 text-[#00453D] dark:bg-[#00A884]/25 dark:text-[#25D366] font-semibold'
+                        : 'bg-[#E5EFF8] dark:bg-[#202C33] text-[#3F4946] dark:text-[#8696A0]'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={onCopyInviteLink}
+                className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left transition-colors"
+              >
+                <span className="w-11 h-11 rounded-full bg-[#006129] text-white flex items-center justify-center shrink-0">
+                  <Link2 className="w-5 h-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    Create call link
+                  </p>
+                  <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Share a link for your BaatCheet call
+                  </p>
+                </div>
+                <Share2 className="w-4 h-4 text-[#667781]" />
+              </button>
+
+              <p className="px-4 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0]">
+                Recent
+              </p>
+
+              {filteredCalls.length === 0 ? (
                 <div className="p-8 text-center space-y-3">
                   <div className="w-12 h-12 rounded-full bg-[#00A884]/15 text-[#00A884] flex items-center justify-center mx-auto">
                     <Phone className="w-6 h-6" />
@@ -765,7 +1055,7 @@ export function Sidebar({
                   </p>
                 </div>
               ) : (
-                calls.map((call) => {
+                filteredCalls.map((call) => {
                   const isCaller = call.callerId === currentUser.id;
                   const otherId = isCaller ? call.calleeIds[0] : call.callerId;
                   const otherUser = otherId ? usersMap[otherId] : undefined;
@@ -837,7 +1127,12 @@ export function Sidebar({
                   );
                 })
               )}
-            </>
+              <div className="py-5 px-4 flex items-center justify-center gap-1.5 text-[11px] text-[#667781] dark:text-[#8696A0]">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Your personal calls are</span>
+                <span className="text-[#008069] dark:text-[#25D366] font-medium">end-to-end encrypted</span>
+              </div>
+            </div>
           )}
 
           {/* CONTACTS TAB */}
@@ -951,60 +1246,231 @@ export function Sidebar({
               )}
             </div>
           )}
+          {/* SETTINGS TAB */}
+          {activeTab === 'settings' && (
+            <div className="pb-10 divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="w-full px-4 py-4 flex items-center justify-between gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Avatar
+                    name={currentUser.name}
+                    avatarUrl={currentUser.avatarUrl}
+                    color={currentUser.avatarColor}
+                    size="lg"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      {currentUser.name}
+                    </p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                      {currentUser.about || 'Available'} · {currentUser.code}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#008069] shrink-0" />
+              </button>
+
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                >
+                  <KeyRound className="w-5 h-5 text-[#667781]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Account & PIN</p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      Edit profile, change PIN, logout, or delete ID
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleDark}
+                  className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                >
+                  <Palette className="w-5 h-5 text-[#667781]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Chats & Theme</p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      Current theme: {darkMode ? 'Dark' : 'Light'} (tap to switch)
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenMediaCheck}
+                  className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                >
+                  <SlidersHorizontal className="w-5 h-5 text-[#667781]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Camera, Mic & Audio Check</p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      Test video, microphone & speaker before calls
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('contacts')}
+                  className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                >
+                  <Shield className="w-5 h-5 text-[#667781]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Contacts & Privacy</p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      Manage contacts, blocked users & connect by ID
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onCopyInviteLink}
+                  className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                >
+                  <Heart className="w-5 h-5 text-[#667781]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Invite a friend</p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      Copy your BaatCheet invite link
+                    </p>
+                  </div>
+                </button>
+
+                {canInstallApp && onInstallApp && (
+                  <button
+                    type="button"
+                    onClick={onInstallApp}
+                    className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#00A884]/10 text-left"
+                  >
+                    <Download className="w-5 h-5 text-[#008069]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[#008069] dark:text-[#25D366]">
+                        Install BaatCheet App
+                      </p>
+                      <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                        Add standalone app icon to your device
+                      </p>
+                    </div>
+                  </button>
+                )}
+              </div>
+
+              <div className="py-6 text-center space-y-1 text-[11px] text-[#667781] dark:text-[#8696A0]">
+                <p className="font-semibold">BaatCheet Emerald</p>
+                <p className="flex items-center justify-center gap-1">
+                  <Lock className="w-3 h-3" />
+                  <span>End-to-end encrypted settings sync</span>
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Mobile Bottom Tab Bar */}
+        {/* Floating Action Button (FAB) */}
+        {(activeTab === 'chats' || activeTab === 'status' || activeTab === 'communities' || activeTab === 'calls') && (
+          <div className="absolute bottom-18 md:bottom-5 right-4 z-20 flex flex-col items-end gap-2.5">
+            {activeTab === 'status' && (
+              <button
+                type="button"
+                onClick={onOpenCreateStatus}
+                aria-label="Text status"
+                title="Text status"
+                className="w-10 h-10 rounded-full bg-[#EAF5FE] dark:bg-[#233138] text-[#00453D] dark:text-[#E9EDEF] shadow-md flex items-center justify-center hover:scale-105 transition-transform"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'chats') onSelectTab('contacts');
+                else if (activeTab === 'status') onOpenCreateStatus();
+                else if (activeTab === 'communities') onOpenNewGroup();
+                else if (activeTab === 'calls') onSelectTab('contacts');
+              }}
+              aria-label="Quick action"
+              className="w-13 h-13 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-[#002109] shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+            >
+              {activeTab === 'chats' && <PlusSquare className="w-6 h-6" />}
+              {activeTab === 'status' && <Camera className="w-6 h-6" />}
+              {activeTab === 'communities' && <UserPlus className="w-6 h-6" />}
+              {activeTab === 'calls' && <Phone className="w-6 h-6" />}
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Bottom Tab Bar (Chats, Updates, Communities, Calls) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden h-14 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
+          className="md:hidden h-14 bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
         >
           <button
             type="button"
             onClick={() => onSelectTab('chats')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
               activeTab === 'chats'
-                ? 'text-[#008069] dark:text-[#25D366]'
+                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
-            <MessageSquare className="w-5 h-5" />
+            <div className="relative">
+              <MessageSquare className="w-5 h-5" />
+              {totalUnread > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-[#002109] text-[10px] font-bold flex items-center justify-center">
+                  {totalUnread > 99 ? '99+' : totalUnread}
+                </span>
+              )}
+            </div>
             <span>Chats</span>
           </button>
           <button
             type="button"
             onClick={() => onSelectTab('status')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
               activeTab === 'status'
-                ? 'text-[#008069] dark:text-[#25D366]'
+                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
-            <CircleDot className="w-5 h-5" />
-            <span>Status</span>
+            <div className="relative">
+              <CircleDot className="w-5 h-5" />
+              {unviewedStatusesCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#25D366]" />
+              )}
+            </div>
+            <span>Updates</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectTab('communities')}
+            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+              activeTab === 'communities'
+                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
+                : 'text-[#54656F] dark:text-[#AEBAC1]'
+            }`}
+          >
+            <Building2 className="w-5 h-5" />
+            <span>Communities</span>
           </button>
           <button
             type="button"
             onClick={() => onSelectTab('calls')}
             className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
               activeTab === 'calls'
-                ? 'text-[#008069] dark:text-[#25D366]'
+                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
             <Phone className="w-5 h-5" />
             <span>Calls</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('contacts')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
-              activeTab === 'contacts'
-                ? 'text-[#008069] dark:text-[#25D366]'
-                : 'text-[#54656F] dark:text-[#AEBAC1]'
-            }`}
-          >
-            <Users className="w-5 h-5" />
-            <span>Contacts</span>
           </button>
         </nav>
       </div>

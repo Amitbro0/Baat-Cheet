@@ -41,6 +41,7 @@ import {
   Music,
   Film,
   ExternalLink,
+  Lock,
 } from 'lucide-react';
 import type {
   ChatMessage,
@@ -805,6 +806,17 @@ export function ChatWindow({
             if (reactMsgId) setReactMsgId(null);
           }}
         >
+          {conversation.type !== 'self' && (
+            <div className="flex justify-center mb-3">
+              <div className="max-w-md px-3.5 py-2 rounded-xl bg-white/85 dark:bg-[#182229]/90 text-[11px] text-[#54656F] dark:text-[#8696A0] text-center shadow-2xs border border-black/5 dark:border-white/5 flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-[#008069] dark:text-[#25D366] shrink-0" />
+                <span>
+                  Messages and calls are end-to-end encrypted. No one outside of this chat can read or listen to them.
+                </span>
+              </div>
+            </div>
+          )}
+
           {filteredMessages.length === 0 && (
             <div className="flex flex-col items-center justify-center h-full text-center py-12">
               <div className="max-w-xs px-5 py-4 rounded-2xl bg-white/85 dark:bg-[#202C33]/90 backdrop-blur-xs shadow-xs border border-black/5 dark:border-white/5">
