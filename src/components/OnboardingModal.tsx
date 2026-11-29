@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, X, AtSign, Trash2, Lock, Eye, EyeOff, LogOut, LogIn, UserPlus } from 'lucide-react';
 import { PRESET_AVATARS, AVATAR_COLORS, getInitials } from '../utils/format';
+import { compressImageFile } from '../utils/media';
 
 export interface OnboardingSubmitData {
   mode: 'register' | 'login' | 'edit';
@@ -57,21 +58,20 @@ export function OnboardingModal({
     }
   }, [serverError]);
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setError('Please select an image under 3MB.');
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Please select an image under 10MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setAvatarUrl(reader.result);
-        setError('');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFile(file, 512, 260 * 1024);
+      setAvatarUrl(compressed);
+      setError('');
+    } catch {
+      setError('Could not process that image. Please try another.');
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {

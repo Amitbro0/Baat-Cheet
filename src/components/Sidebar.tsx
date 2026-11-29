@@ -78,6 +78,7 @@ interface SidebarProps {
   onViewStatuses: (posts: StatusPost[], startIndex: number) => void;
   onRequestRemoveContact: (contact: UserProfile) => void;
   onDeleteChat: (convId: string) => void;
+  onUnblockUser?: (userId: string) => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
 }
@@ -110,6 +111,7 @@ export function Sidebar({
   onViewStatuses,
   onRequestRemoveContact,
   onDeleteChat,
+  onUnblockUser,
   canInstallApp,
   onInstallApp,
 }: SidebarProps) {
@@ -415,10 +417,15 @@ export function Sidebar({
                 <MoreVertical className="w-5 h-5" />
               </button>
               {showTopMenu && (
-                <div
-                  onClick={() => setShowTopMenu(false)}
-                  className="absolute right-0 top-11 w-48 rounded-xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-xl border border-black/10 dark:border-white/10 py-1.5 text-sm z-40"
-                >
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setShowTopMenu(false)}
+                  />
+                  <div
+                    onClick={() => setShowTopMenu(false)}
+                    className="absolute right-0 top-11 w-48 rounded-xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-xl border border-black/10 dark:border-white/10 py-1.5 text-sm z-40"
+                  >
                   <button
                     type="button"
                     onClick={onOpenNewGroup}
@@ -459,7 +466,8 @@ export function Sidebar({
                     <SlidersHorizontal className="w-4 h-4 text-[#008069]" />
                     <span>Settings</span>
                   </button>
-                </div>
+                  </div>
+                </>
               )}
             </div>
             <button
@@ -1325,10 +1333,47 @@ export function Sidebar({
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Contacts & Privacy</p>
                     <p className="text-xs text-[#667781] dark:text-[#8696A0]">
-                      Manage contacts, blocked users & connect by ID
+                      Manage contacts, blocked users ({(currentUser.blockedUserIds || []).length}) & connect by ID
                     </p>
                   </div>
                 </button>
+
+                {(currentUser.blockedUserIds || []).length > 0 && (
+                  <div className="px-4 py-3 bg-[#F7F8FA] dark:bg-[#182229] space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0]">
+                      Blocked Contacts ({(currentUser.blockedUserIds || []).length})
+                    </p>
+                    {(currentUser.blockedUserIds || []).map((blockedId) => {
+                      const blockedUser = usersMap[blockedId];
+                      return (
+                        <div
+                          key={blockedId}
+                          className="flex items-center justify-between gap-2 bg-white dark:bg-[#202C33] px-3 py-2 rounded-xl border border-black/5 dark:border-white/5"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                              {blockedUser?.name || blockedId}
+                            </p>
+                            {blockedUser?.code && (
+                              <p className="text-[11px] text-[#667781] dark:text-[#8696A0] font-mono-nums">
+                                {blockedUser.code}
+                              </p>
+                            )}
+                          </div>
+                          {onUnblockUser && (
+                            <button
+                              type="button"
+                              onClick={() => onUnblockUser(blockedId)}
+                              className="px-2.5 py-1 rounded-lg bg-[#00A884]/15 hover:bg-[#00A884]/25 text-[#008069] dark:text-[#25D366] text-xs font-semibold shrink-0"
+                            >
+                              Unblock
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <button
                   type="button"

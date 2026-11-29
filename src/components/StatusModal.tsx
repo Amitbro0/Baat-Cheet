@@ -3,6 +3,7 @@ import { X, Image as ImageIcon, Type, Send, Trash2, Eye, ChevronLeft, ChevronRig
 import type { StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
 import { formatMessageTime } from '../utils/format';
+import { compressImageFile } from '../utils/media';
 
 const STATUS_COLORS = [
   '#008069',
@@ -30,20 +31,24 @@ export function StatusComposerModal({ onClose, onPublish }: StatusComposerModalP
   const [bgColor, setBgColor] = useState(STATUS_COLORS[0]);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
+  const [fileError, setFileError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageUrl(reader.result);
-        setMode('image');
-      }
-    };
-    reader.readAsDataURL(file);
+    setFileError('');
+    if (file.size > 12 * 1024 * 1024) {
+      setFileError('Image is too large (max 12MB).');
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file, 1080, 520 * 1024);
+      setImageUrl(compressed);
+      setMode('image');
+    } catch {
+      setFileError('Could not load that image.');
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -105,6 +110,11 @@ export function StatusComposerModal({ onClose, onPublish }: StatusComposerModalP
         </div>
 
         <form onSubmit={handleSubmit}>
+          {fileError && (
+            <div className="px-4 py-2 bg-red-500/15 text-red-600 dark:text-red-400 text-xs font-medium text-center">
+              {fileError}
+            </div>
+          )}
           {mode === 'text' ? (
             <div
               style={{ backgroundColor: bgColor }}

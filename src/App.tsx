@@ -34,6 +34,7 @@ import {
 } from './utils/sounds';
 
 const ICE_SERVERS: RTCConfiguration = {
+  iceCandidatePoolSize: 10,
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -209,6 +210,7 @@ export default function App() {
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const callTimerRef = useRef<number | null>(null);
+  const ringTimeoutRef = useRef<number | null>(null);
   const facingModeRef = useRef<'user' | 'environment'>('user');
   const handledConnectRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
@@ -280,6 +282,10 @@ export default function App() {
   const cleanupCall = useCallback(() => {
     stopRingtone();
     stopCallRecording();
+    if (ringTimeoutRef.current !== null) {
+      clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
     if (callTimerRef.current !== null) {
       clearInterval(callTimerRef.current);
       callTimerRef.current = null;
@@ -413,6 +419,10 @@ export default function App() {
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
           stopRingtone();
+          if (ringTimeoutRef.current !== null) {
+            clearTimeout(ringTimeoutRef.current);
+            ringTimeoutRef.current = null;
+          }
           setCallState((prev) => (prev ? { ...prev, status: 'connected' } : null));
           startCallTimer();
         } else if (pc.connectionState === 'failed') {
@@ -955,6 +965,10 @@ export default function App() {
           if (!active || active.callId !== callId) return;
 
           stopRingtone();
+          if (ringTimeoutRef.current !== null) {
+            clearTimeout(ringTimeoutRef.current);
+            ringTimeoutRef.current = null;
+          }
           setCallState((prev) =>
             prev && prev.status === 'outgoing' ? { ...prev, status: 'connecting' } : prev
           );
@@ -1203,6 +1217,16 @@ export default function App() {
       isGroup: conv.type === 'group',
     });
     startRingtone('outgoing');
+    if (ringTimeoutRef.current !== null) {
+      clearTimeout(ringTimeoutRef.current);
+    }
+    ringTimeoutRef.current = window.setTimeout(() => {
+      if (callStateRef.current?.callId === callId && callStateRef.current?.status === 'outgoing') {
+        sendWs('call:end', { callId });
+        cleanupCall();
+        showToast('No answer — call ended');
+      }
+    }, 45000);
 
     sendWs('call:initiate', {
       callId,
@@ -1931,6 +1955,10 @@ export default function App() {
           onDeleteChat={(convId) => {
             sendWs('conv:delete', { conversationId: convId });
             showToast('Chat deleted');
+          }}
+          onUnblockUser={(targetUserId) => {
+            sendWs('user:toggle-block', { targetUserId });
+            showToast('Contact unblocked');
           }}
           canInstallApp={Boolean(installPromptEvent)}
           onInstallApp={async () => {

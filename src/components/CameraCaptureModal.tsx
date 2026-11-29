@@ -136,7 +136,7 @@ export function CameraCaptureModal({
         : 'video/webm';
       const recorder = new MediaRecorder(streamRef.current, {
         mimeType,
-        videoBitsPerSecond: 900_000,
+        videoBitsPerSecond: 320_000,
       });
       chunksRef.current = [];
       recorder.ondataavailable = (e) => {
@@ -144,8 +144,8 @@ export function CameraCaptureModal({
       };
       recorder.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: mimeType });
-        if (blob.size > 9 * 1024 * 1024) {
-          setCamError('Video is too large. Please record a shorter clip (under 25s).');
+        if (blob.size > 680 * 1024) {
+          setCamError('Video is too large for live relay. Please record a shorter clip (under 15s).');
           return;
         }
         const reader = new FileReader();

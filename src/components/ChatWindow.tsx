@@ -53,6 +53,7 @@ import type {
   UserProfile,
 } from '../types';
 import { Avatar } from './Avatar';
+import { compressImageFile } from '../utils/media';
 import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
 import { MessageDeleteModal } from './MessageDeleteModal';
@@ -355,27 +356,45 @@ export function ChatWindow({
     }
   };
 
-  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     setShowAttachMenu(false);
     if (!file) return;
     const isVideo = file.type.startsWith('video/');
-    if (file.size > 9 * 1024 * 1024) {
-      onToast('Please pick a photo or video under 9MB.');
+    if (isVideo) {
+      if (file.size > 680 * 1024) {
+        onToast('Video must be under 680KB for live chat.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPreviewMedia({
+            kind: 'video',
+            mediaUrl: reader.result,
+            fileName: file.name,
+          });
+        }
+      };
+      reader.readAsDataURL(file);
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPreviewMedia({
-          kind: isVideo ? 'video' : 'image',
-          mediaUrl: reader.result,
-          fileName: file.name,
-        });
-      }
-    };
-    reader.readAsDataURL(file);
+
+    if (file.size > 15 * 1024 * 1024) {
+      onToast('Please pick a photo under 15MB.');
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file, 1280, 550 * 1024);
+      setPreviewMedia({
+        kind: 'image',
+        mediaUrl: compressed,
+        fileName: file.name,
+      });
+    } catch {
+      onToast('Could not process that image.');
+    }
   };
 
   const handleAudioFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -383,8 +402,8 @@ export function ChatWindow({
     e.target.value = '';
     setShowAttachMenu(false);
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      onToast('Please pick an audio file under 8MB.');
+    if (file.size > 680 * 1024) {
+      onToast('Audio file must be under 680KB for live chat.');
       return;
     }
     const reader = new FileReader();
@@ -407,8 +426,8 @@ export function ChatWindow({
     e.target.value = '';
     setShowAttachMenu(false);
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      onToast('Please pick a file under 8MB.');
+    if (file.size > 680 * 1024) {
+      onToast('File must be under 680KB for live chat.');
       return;
     }
     const reader = new FileReader();

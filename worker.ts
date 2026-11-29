@@ -1149,6 +1149,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           messages: [],
         });
       }
+      this.logActivity('conv:group', `${me.name} (${me.code})`, `Created group "${conv.name}" (${conv.groupCode})`);
       return;
     }
 
@@ -1391,6 +1392,11 @@ export class BaatCheetHub extends DurableObject<Env> {
       if (usersChanged) this.saveUsers();
       this.saveConversations();
       this.saveMessages(conversationId);
+      this.logActivity(
+        'msg:send',
+        `${me.name} (${me.code})`,
+        `Sent ${msg.kind} message in ${conv.type === 'group' ? conv.name || 'group' : conv.type}`
+      );
       return;
     }
 
@@ -1741,6 +1747,11 @@ export class BaatCheetHub extends DurableObject<Env> {
       this.activeCalls.set(callId, call);
       this.saveActiveCalls();
       this.sendToUser(currentUserId, 'call:ringing', { call });
+      this.logActivity(
+        'call:start',
+        `${me.name} (${me.code})`,
+        `Started ${callType} call in ${conv.type === 'group' ? conv.name || 'group' : 'DM'}`
+      );
 
       for (const targetId of onlineCallees) {
         this.sendToUser(targetId, 'call:incoming', {
