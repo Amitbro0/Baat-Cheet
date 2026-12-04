@@ -214,6 +214,113 @@ export default function App() {
   const facingModeRef = useRef<'user' | 'environment'>('user');
   const handledConnectRef = useRef(false);
   const toastTimerRef = useRef<number | null>(null);
+  const [chatOverlayCount, setChatOverlayCount] = useState(0);
+  const closeTopChatOverlayRef = useRef<(() => boolean) | null>(null);
+  const pushedNavDepthRef = useRef(0);
+  const pendingProgrammaticBacksRef = useRef(0);
+  const navStateRef = useRef({
+    currentUser: null as UserProfile | null,
+    activeTab: 'chats' as SidebarTab,
+    activeConvId: null as string | null,
+    showProfileEdit: false,
+    showNewGroup: false,
+    showMediaCheck: false,
+    forwardMessages: null as ChatMessage[] | null,
+    showCreateStatus: false,
+    viewingStatuses: null as { posts: StatusPost[]; startIndex: number } | null,
+    removingContact: null as UserProfile | null,
+  });
+  navStateRef.current = {
+    currentUser,
+    activeTab,
+    activeConvId,
+    showProfileEdit,
+    showNewGroup,
+    showMediaCheck,
+    forwardMessages,
+    showCreateStatus,
+    viewingStatuses,
+    removingContact,
+  };
+
+  const expectedNavDepth = currentUser
+    ? (activeTab !== 'chats' ? 1 : 0) +
+      (activeConvId ? 1 : 0) +
+      (activeConvId ? chatOverlayCount : 0) +
+      (showProfileEdit ? 1 : 0) +
+      (showNewGroup ? 1 : 0) +
+      (showMediaCheck ? 1 : 0) +
+      (forwardMessages ? 1 : 0) +
+      (showCreateStatus ? 1 : 0) +
+      (viewingStatuses ? 1 : 0) +
+      (removingContact ? 1 : 0)
+    : 0;
+
+  useEffect(() => {
+    while (pushedNavDepthRef.current < expectedNavDepth) {
+      pushedNavDepthRef.current += 1;
+      window.history.pushState({ baatcheetDepth: pushedNavDepthRef.current }, '');
+    }
+    while (pushedNavDepthRef.current > expectedNavDepth) {
+      pushedNavDepthRef.current -= 1;
+      pendingProgrammaticBacksRef.current += 1;
+      window.history.back();
+    }
+  }, [expectedNavDepth]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (pendingProgrammaticBacksRef.current > 0) {
+        pendingProgrammaticBacksRef.current -= 1;
+        return;
+      }
+      const s = navStateRef.current;
+      if (!s.currentUser) return;
+      pushedNavDepthRef.current = Math.max(0, pushedNavDepthRef.current - 1);
+
+      if (s.removingContact) {
+        setRemovingContact(null);
+        return;
+      }
+      if (s.viewingStatuses) {
+        setViewingStatuses(null);
+        return;
+      }
+      if (s.showCreateStatus) {
+        setShowCreateStatus(false);
+        return;
+      }
+      if (s.forwardMessages) {
+        setForwardMessages(null);
+        return;
+      }
+      if (s.showMediaCheck) {
+        setShowMediaCheck(false);
+        return;
+      }
+      if (s.showNewGroup) {
+        setShowNewGroup(false);
+        return;
+      }
+      if (s.showProfileEdit) {
+        setShowProfileEdit(false);
+        setProfileError(null);
+        return;
+      }
+      if (s.activeConvId && closeTopChatOverlayRef.current?.()) {
+        return;
+      }
+      if (s.activeConvId) {
+        setActiveConvId(null);
+        return;
+      }
+      if (s.activeTab !== 'chats') {
+        setActiveTab('chats');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   currentUserRef.current = currentUser;
   usersMapRef.current = usersMap;
@@ -2116,6 +2223,8 @@ export default function App() {
           onCopyInviteLink={handleCopyInviteLink}
           onOpenSecondTab={handleOpenSecondTab}
           onToast={showToast}
+          onOverlayCountChange={setChatOverlayCount}
+          closeTopOverlayRef={closeTopChatOverlayRef}
         />
       </div>
 

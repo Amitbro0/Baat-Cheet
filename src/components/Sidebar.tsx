@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   MessageSquare,
   Phone,
   Video,
@@ -371,7 +372,24 @@ export function Sidebar({
       <div className="flex-1 md:w-[340px] lg:w-[380px] h-full min-h-0 flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
         {/* Top Bar (Emerald Chat #075E54) */}
         <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {activeTab !== 'chats' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSearchBar(false);
+                  setShowTopMenu(false);
+                  onSelectTab('chats');
+                }}
+                aria-label="Back to chats"
+                title="Back"
+                className={`w-9 h-9 -ml-1.5 rounded-full hover:bg-white/15 flex items-center justify-center text-white shrink-0 transition-colors ${
+                  activeTab === 'settings' || activeTab === 'contacts' ? 'flex' : 'flex md:hidden'
+                }`}
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
             <h1 className="text-xl font-bold text-white tracking-tight truncate">
               {activeTab === 'chats'
                 ? 'BaatCheet'

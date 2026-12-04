@@ -115,6 +115,8 @@ interface ChatWindowProps {
   onCopyInviteLink: () => void;
   onOpenSecondTab: () => void;
   onToast: (msg: string) => void;
+  onOverlayCountChange?: (count: number) => void;
+  closeTopOverlayRef?: React.MutableRefObject<(() => boolean) | null>;
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -182,6 +184,8 @@ export function ChatWindow({
   onCopyInviteLink,
   onOpenSecondTab,
   onToast,
+  onOverlayCountChange,
+  closeTopOverlayRef,
 }: ChatWindowProps) {
   const [text, setText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
@@ -217,6 +221,122 @@ export function ChatWindow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeoutRef = useRef<number | null>(null);
+
+  const overlayCount =
+    (lightboxSrc ? 1 : 0) +
+    (viewOnceMsg ? 1 : 0) +
+    (previewMedia ? 1 : 0) +
+    (showCameraModal ? 1 : 0) +
+    (showPollModal ? 1 : 0) +
+    (showLocationModal ? 1 : 0) +
+    (showContactModal ? 1 : 0) +
+    (deleteTargetIds ? 1 : 0) +
+    (infoOpen ? 1 : 0) +
+    (selectMode ? 1 : 0) +
+    (searchOpen ? 1 : 0) +
+    (headerMenuOpen ? 1 : 0) +
+    (showAttachMenu ? 1 : 0) +
+    (showEmoji ? 1 : 0) +
+    (menuMsgId ? 1 : 0) +
+    (reactMsgId ? 1 : 0);
+
+  useEffect(() => {
+    onOverlayCountChange?.(overlayCount);
+  }, [overlayCount, onOverlayCountChange]);
+
+  useEffect(() => {
+    if (!closeTopOverlayRef) return;
+    closeTopOverlayRef.current = () => {
+      if (lightboxSrc) {
+        setLightboxSrc(null);
+        return true;
+      }
+      if (viewOnceMsg) {
+        setViewOnceMsg(null);
+        return true;
+      }
+      if (previewMedia) {
+        setPreviewMedia(null);
+        return true;
+      }
+      if (showCameraModal) {
+        setShowCameraModal(false);
+        return true;
+      }
+      if (showPollModal) {
+        setShowPollModal(false);
+        return true;
+      }
+      if (showLocationModal) {
+        setShowLocationModal(false);
+        return true;
+      }
+      if (showContactModal) {
+        setShowContactModal(false);
+        return true;
+      }
+      if (deleteTargetIds) {
+        setDeleteTargetIds(null);
+        return true;
+      }
+      if (infoOpen) {
+        setInfoOpen(false);
+        return true;
+      }
+      if (selectMode) {
+        setSelectMode(false);
+        setSelectedIds([]);
+        return true;
+      }
+      if (searchOpen) {
+        setSearchOpen(false);
+        setSearchQuery('');
+        return true;
+      }
+      if (headerMenuOpen) {
+        setHeaderMenuOpen(false);
+        return true;
+      }
+      if (showAttachMenu) {
+        setShowAttachMenu(false);
+        return true;
+      }
+      if (showEmoji) {
+        setShowEmoji(false);
+        return true;
+      }
+      if (menuMsgId) {
+        setMenuMsgId(null);
+        return true;
+      }
+      if (reactMsgId) {
+        setReactMsgId(null);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      closeTopOverlayRef.current = null;
+    };
+  }, [
+    closeTopOverlayRef,
+    lightboxSrc,
+    viewOnceMsg,
+    previewMedia,
+    showCameraModal,
+    showPollModal,
+    showLocationModal,
+    showContactModal,
+    deleteTargetIds,
+    infoOpen,
+    selectMode,
+    searchOpen,
+    headerMenuOpen,
+    showAttachMenu,
+    showEmoji,
+    menuMsgId,
+    reactMsgId,
+  ]);
 
   const peerUser = useMemo(() => {
     if (!conversation || conversation.type !== 'dm') return undefined;
