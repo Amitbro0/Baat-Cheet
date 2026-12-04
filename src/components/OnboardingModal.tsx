@@ -12,6 +12,7 @@ export interface OnboardingSubmitData {
   about: string;
   avatarUrl?: string;
   avatarColor: string;
+  forceLogin?: boolean;
 }
 
 interface OnboardingModalProps {
@@ -23,6 +24,8 @@ interface OnboardingModalProps {
   initialColor?: string;
   isEdit?: boolean;
   serverError?: string | null;
+  loginConflictMessage?: string | null;
+  onClearConflict?: () => void;
   onClose?: () => void;
   onLogout?: () => void;
   onDeleteAccount?: () => void;
@@ -38,6 +41,8 @@ export function OnboardingModal({
   initialColor = AVATAR_COLORS[0],
   isEdit = false,
   serverError = null,
+  loginConflictMessage = null,
+  onClearConflict,
   onClose,
   onLogout,
   onDeleteAccount,
@@ -373,6 +378,42 @@ export function OnboardingModal({
 
           {error && (
             <p className="text-xs text-red-600 dark:text-red-400 font-medium">{error}</p>
+          )}
+
+          {loginConflictMessage && !isEdit && authTab === 'login' && (
+            <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-500/30 space-y-2.5">
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300 leading-relaxed">
+                ⚠️ {loginConflictMessage}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => onClearConflict?.()}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanHandle = handle.trim().replace(/^@+/, '').replace(/\s+/g, '');
+                    onSubmit({
+                      mode: 'login',
+                      name: name.trim(),
+                      handle: cleanHandle,
+                      pin: pin.trim(),
+                      about: about.trim() || 'Hey there! I am using BaatCheet.',
+                      avatarUrl,
+                      avatarColor,
+                      forceLogin: true,
+                    });
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+                >
+                  Continue & Logout Other Device
+                </button>
+              </div>
+            </div>
           )}
 
           <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">

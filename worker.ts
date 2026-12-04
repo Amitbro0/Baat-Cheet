@@ -501,7 +501,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         };
         broadcastNewOrOnline: boolean;
       }
-    | { ok: false; message: string; status: number }
+    | { ok: false; message: string; status: number; code?: string }
   > {
     try {
       const mode =
@@ -555,6 +555,54 @@ export class BaatCheetHub extends DurableObject<Env> {
             status: 403,
           };
         }
+
+        const activeElsewhere = this.isUserOnline(found.id);
+        const forceLogin = Boolean(payload.forceLogin);
+        if (activeElsewhere && !forceLogin) {
+          this.sendToUser(found.id, 'auth:login-attempt', {
+            time: Date.now(),
+          });
+          this.logActivity(
+            'user:login-blocked',
+            `${found.name} (${found.code})`,
+            'Blocked login attempt while active on another device'
+          );
+          return {
+            ok: false,
+            code: 'ACTIVE_ON_OTHER_DEVICE',
+            message:
+              'This ID is already active on another device. Continue to log out the other device and log in here.',
+            status: 409,
+          };
+        }
+
+        if (activeElsewhere && forceLogin) {
+          for (const sock of this.ctx.getWebSockets()) {
+            if (this.getWsUserId(sock) === found.id && sock.readyState === WebSocket.OPEN) {
+              try {
+                sock.send(
+                  JSON.stringify({
+                    event: 'auth:force-logout',
+                    payload: {
+                      message:
+                        'You were logged out because this ID was logged in on another device.',
+                    },
+                  })
+                );
+                sock.serializeAttachment({ userId: null } satisfies WsAttachment);
+                sock.close(4001, 'Logged in on another device');
+              } catch {
+                // Ignore closed socket
+              }
+            }
+          }
+          this.logActivity(
+            'user:force-logout',
+            `${found.name} (${found.code})`,
+            'Logged out previous device on new device login'
+          );
+        }
+
         found.online = true;
         found.lastSeen = Date.now();
         user = found;
@@ -578,7 +626,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         }
         const expectedToken = this.sessionTokens[existingUser.id];
         const providedToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : '';
-        if (expectedToken && providedToken !== expectedToken) {
+        if (!expectedToken || providedToken !== expectedToken) {
           return {
             ok: false,
             message: 'Session expired. Please log in with your username/mobile and PIN.',
@@ -951,7 +999,10 @@ export class BaatCheetHub extends DurableObject<Env> {
       const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
       const result = await this.authenticateUser(body);
       if (!result.ok) {
-        return Response.json({ ok: false, message: result.message }, { status: result.status });
+        return Response.json(
+          { ok: false, code: result.code, message: result.message },
+          { status: result.status }
+        );
       }
       if (result.broadcastNewOrOnline) {
         this.broadcastAll('user:updated', { user: result.user }, result.user.id);

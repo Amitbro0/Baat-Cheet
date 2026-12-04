@@ -251,6 +251,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<SidebarTab>('chats');
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [loginConflictMessage, setLoginConflictMessage] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [removingContact, setRemovingContact] = useState<UserProfile | null>(null);
   const [showNewGroup, setShowNewGroup] = useState(false);
@@ -893,6 +894,36 @@ export default function App() {
           return;
         }
 
+        if (evt === 'auth:login-attempt') {
+          showToast('⚠️ Warning: Someone is trying to log into your ID from another device!');
+          return;
+        }
+
+        if (evt === 'auth:force-logout') {
+          clearStoredProfile(initialParams.isNewSession);
+          cleanupCall();
+          if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+          wsRef.current?.close();
+          wsRef.current = null;
+          handledConnectRef.current = false;
+          setSavedProfile(null);
+          setCurrentUser(null);
+          setActiveConvId(null);
+          setShowProfileEdit(false);
+          setConversations([]);
+          setMessagesByConv({});
+          setUsersMap({});
+          setCalls([]);
+          setStatuses([]);
+          setAuthError(
+            String(
+              payload.message ||
+                'You were logged out because this ID was logged in on another device.'
+            )
+          );
+          return;
+        }
+
         if (evt === 'profile:error') {
           setProfileError(String(payload.message || 'Could not update profile.'));
           return;
@@ -1396,7 +1427,7 @@ export default function App() {
       return;
     }
 
-    const profile: SavedProfile = {
+    const profile: SavedProfile & { forceLogin?: boolean } = {
       userId: data.mode === 'register' ? crypto.randomUUID() : undefined,
       mode: data.mode === 'login' ? 'login' : 'register',
       pin: data.pin,
@@ -1405,9 +1436,11 @@ export default function App() {
       about: data.about,
       avatarUrl: data.avatarUrl,
       avatarColor: data.avatarColor,
+      forceLogin: data.forceLogin,
     };
     setOnboardingDraft(profile);
     setAuthError(null);
+    setLoginConflictMessage(null);
 
     try {
       const res = await fetch('/api/auth', {
@@ -1423,6 +1456,15 @@ export default function App() {
       }
       if (!res.ok || !json?.ok) {
         clearStoredProfile(initialParams.isNewSession);
+        if (json?.code === 'ACTIVE_ON_OTHER_DEVICE') {
+          setLoginConflictMessage(
+            String(
+              json.message ||
+                'This ID is already active on another device. Continue to log out the other device.'
+            )
+          );
+          return;
+        }
         setAuthError(String(json?.message || 'Could not authenticate. Please try again.'));
         return;
       }
@@ -2196,6 +2238,8 @@ export default function App() {
             initialAvatarUrl={onboardingDraft?.avatarUrl}
             initialColor={onboardingDraft?.avatarColor || AVATAR_COLORS[0]}
             serverError={authError}
+            loginConflictMessage={loginConflictMessage}
+            onClearConflict={() => setLoginConflictMessage(null)}
             onSubmit={handleOnboardingSubmit}
           />
         ) : (
