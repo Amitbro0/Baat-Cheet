@@ -14,6 +14,7 @@ export interface OnboardingSubmitData {
 }
 
 interface OnboardingModalProps {
+  initialTab?: 'register' | 'login';
   initialName?: string;
   initialHandle?: string;
   initialAbout?: string;
@@ -28,6 +29,7 @@ interface OnboardingModalProps {
 }
 
 export function OnboardingModal({
+  initialTab = 'register',
   initialName = '',
   initialHandle = '',
   initialAbout = 'Hey there! I am using BaatCheet.',
@@ -40,7 +42,7 @@ export function OnboardingModal({
   onDeleteAccount,
   onSubmit,
 }: OnboardingModalProps) {
-  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  const [authTab, setAuthTab] = useState<'register' | 'login'>(initialTab);
   const [name, setName] = useState(initialName);
   const [handle, setHandle] = useState(initialHandle);
   const [pin, setPin] = useState('');

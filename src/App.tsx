@@ -553,10 +553,11 @@ export default function App() {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        const latestProfile = readStoredProfile(initialParams.isNewSession) || savedProfile;
         ws.send(
           JSON.stringify({
             event: 'auth:register',
-            payload: savedProfile,
+            payload: latestProfile,
           })
         );
       };
@@ -1897,6 +1898,7 @@ export default function App() {
       <div className="h-dvh w-full overflow-hidden bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center">
         {!savedProfile ? (
           <OnboardingModal
+            initialTab={onboardingDraft?.mode === 'login' ? 'login' : 'register'}
             initialName={onboardingDraft?.name || ''}
             initialHandle={onboardingDraft?.handle || ''}
             initialAbout={onboardingDraft?.about || 'Hey there! I am using BaatCheet.'}
@@ -1906,9 +1908,20 @@ export default function App() {
             onSubmit={handleOnboardingSubmit}
           />
         ) : (
-          <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1]">
+          <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1] px-4 text-center">
             <div className="w-10 h-10 rounded-full border-3 border-[#00A884] border-t-transparent animate-spin" />
             <p className="text-sm font-medium">Connecting to BaatCheet...</p>
+            <button
+              type="button"
+              onClick={() => {
+                clearStoredProfile(initialParams.isNewSession);
+                setSavedProfile(null);
+                setAuthError(null);
+              }}
+              className="mt-1 px-4 py-1.5 rounded-lg text-xs font-medium text-[#008069] dark:text-[#25D366] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              Back to Login
+            </button>
           </div>
         )}
       </div>

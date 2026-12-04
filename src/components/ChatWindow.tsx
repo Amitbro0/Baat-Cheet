@@ -329,6 +329,7 @@ export function ChatWindow({
       setText('');
       onTyping(false, 'typing');
       if (inputRef.current) inputRef.current.style.height = 'auto';
+      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
       return;
     }
 
@@ -344,6 +345,7 @@ export function ChatWindow({
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
     }
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1786,6 +1788,7 @@ export function ChatWindow({
                   {text.trim().length > 0 ? (
                     <button
                       type="button"
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={handleSendText}
                       aria-label={editingMsg ? 'Save edit' : 'Send message'}
                       className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
