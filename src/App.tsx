@@ -1894,7 +1894,7 @@ export default function App() {
 
   if (!savedProfile || !currentUser) {
     return (
-      <div className="h-screen w-screen bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center">
+      <div className="h-dvh w-full overflow-hidden bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center">
         {!savedProfile ? (
           <OnboardingModal
             initialName={onboardingDraft?.name || ''}
@@ -1916,11 +1916,11 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21]">
+    <div className="h-dvh w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21]">
       <div
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
-        } w-full md:w-auto h-full shrink-0`}
+        } w-full md:w-auto h-full min-h-0 shrink-0`}
       >
         <Sidebar
           currentUser={currentUser}
@@ -1976,7 +1976,7 @@ export default function App() {
       <div
         className={`${
           activeConvId ? 'flex' : 'hidden md:flex'
-        } flex-1 h-full min-w-0`}
+        } flex-1 h-full min-h-0 min-w-0`}
       >
         <ChatWindow
           currentUser={currentUser}

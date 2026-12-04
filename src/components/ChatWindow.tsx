@@ -516,9 +516,9 @@ export function ChatWindow({
   }
 
   return (
-    <div className="flex-1 h-full flex bg-[#EFEAE2] dark:bg-[#0B141A] relative overflow-hidden">
+    <div className="flex-1 h-full min-h-0 min-w-0 flex bg-[#EFEAE2] dark:bg-[#0B141A] relative overflow-hidden">
       {/* Main Chat Column */}
-      <div className="flex-1 h-full flex flex-col min-w-0">
+      <div className="flex-1 h-full min-h-0 flex flex-col min-w-0">
         {/* Chat Header OR Multi-Select Toolbar */}
         {selectMode ? (
           <header className="h-16 px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
@@ -570,8 +570,8 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className="h-16 px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative shadow-xs">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="h-16 px-2 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-20 relative shadow-xs">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={onBackMobile}
@@ -624,7 +624,7 @@ export function ChatWindow({
                     onClick={() => onStartCall('video')}
                     aria-label="Start video call"
                     title="Video call"
-                    className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
                   >
                     <Video className="w-5 h-5" />
                   </button>
@@ -633,7 +633,7 @@ export function ChatWindow({
                     onClick={() => onStartCall('audio')}
                     aria-label="Start audio call"
                     title="Voice call"
-                    className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
                   >
                     <Phone className="w-5 h-5" />
                   </button>
@@ -647,7 +647,7 @@ export function ChatWindow({
                 }}
                 aria-label="Search messages"
                 title="Search messages"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
                   searchOpen
                     ? 'bg-white/20 text-white'
                     : 'hover:bg-white/15 text-white/90 hover:text-white'
@@ -660,7 +660,7 @@ export function ChatWindow({
                 onClick={() => setHeaderMenuOpen((v) => !v)}
                 aria-label="Chat options"
                 title="More options"
-                className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
@@ -816,7 +816,7 @@ export function ChatWindow({
 
         {/* Messages Timeline */}
         <div
-          className="flex-1 overflow-y-auto wa-chat-wallpaper px-3 sm:px-6 lg:px-12 py-4 space-y-1.5"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden wa-chat-wallpaper px-2.5 sm:px-6 lg:px-12 py-4 space-y-1.5"
           onClick={() => {
             if (showEmoji) setShowEmoji(false);
             if (showAttachMenu) setShowAttachMenu(false);
@@ -962,7 +962,7 @@ export function ChatWindow({
                   )}
 
                   <div
-                    className={`relative max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(11,20,26,0.12)] ${
+                    className={`relative min-w-0 max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(11,20,26,0.12)] [overflow-wrap:anywhere] ${
                       isMine
                         ? 'bg-[#E7FFDB] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
                         : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
@@ -1105,12 +1105,12 @@ export function ChatWindow({
                             e.stopPropagation();
                             setLightboxSrc(msg.mediaUrl!);
                           }}
-                          className="block rounded-lg overflow-hidden max-w-xs sm:max-w-sm"
+                          className="block rounded-lg overflow-hidden max-w-full sm:max-w-sm"
                         >
                           <img
                             src={msg.mediaUrl}
                             alt="Shared photo"
-                            className="max-h-72 w-auto object-cover rounded-lg"
+                            className="max-h-72 max-w-full w-auto object-cover rounded-lg"
                           />
                         </button>
                         {msg.text && (
@@ -1143,7 +1143,7 @@ export function ChatWindow({
                         />
                       </div>
                     ) : msg.kind === 'poll' && msg.poll ? (
-                      <div className="min-w-[230px] sm:min-w-[270px] space-y-2.5 pr-5">
+                      <div className="min-w-[200px] max-w-full sm:min-w-[270px] space-y-2.5 pr-5">
                         <div>
                           <p className="text-[15px] font-semibold leading-snug">
                             {msg.poll.question}
@@ -1203,7 +1203,7 @@ export function ChatWindow({
                         </div>
                       </div>
                     ) : msg.kind === 'location' && msg.location ? (
-                      <div className="min-w-[220px] space-y-2 pr-4">
+                      <div className="min-w-[200px] max-w-full space-y-2 pr-4">
                         <div className="rounded-lg overflow-hidden bg-emerald-950/20 border border-black/10 dark:border-white/10 p-3 flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0">
                             <MapPin className="w-5 h-5" />
@@ -1229,7 +1229,7 @@ export function ChatWindow({
                         </a>
                       </div>
                     ) : msg.kind === 'contact' && msg.contact ? (
-                      <div className="min-w-[220px] space-y-2 pr-4">
+                      <div className="min-w-[200px] max-w-full space-y-2 pr-4">
                         <div className="flex items-center gap-3 p-2 rounded-lg bg-black/5 dark:bg-black/25">
                           <Avatar
                             name={msg.contact.name}
@@ -1258,7 +1258,7 @@ export function ChatWindow({
                         )}
                       </div>
                     ) : msg.kind === 'file' && msg.mediaUrl ? (
-                      <div className="flex items-center gap-3 p-2.5 rounded-lg bg-black/5 dark:bg-black/25 min-w-[210px] pr-4">
+                      <div className="flex items-center gap-3 p-2.5 rounded-lg bg-black/5 dark:bg-black/25 min-w-[200px] max-w-full pr-4">
                         <div className="w-10 h-10 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] flex items-center justify-center shrink-0">
                           <FileText className="w-5 h-5" />
                         </div>
@@ -1281,7 +1281,7 @@ export function ChatWindow({
                         </a>
                       </div>
                     ) : (
-                      <p className="text-[14.5px] leading-snug whitespace-pre-wrap break-words pr-6">
+                      <p className="text-[14.5px] leading-snug whitespace-pre-wrap break-words [overflow-wrap:anywhere] pr-6">
                         {renderRichText(msg.text || '')}
                       </p>
                     )}
@@ -1523,7 +1523,7 @@ export function ChatWindow({
             </button>
           </div>
         ) : (
-          <footer className="bg-[#F0F2F5] dark:bg-[#202C33] px-3 sm:px-4 py-2.5 border-t border-black/5 dark:border-white/5 shrink-0 relative">
+          <footer className="bg-[#F0F2F5] dark:bg-[#202C33] px-2 sm:px-4 py-2 sm:py-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-black/5 dark:border-white/5 shrink-0 relative">
             {/* Reply / Edit Banner */}
             {(replyTo || editingMsg) && (
               <div className="mb-2 flex items-center justify-between gap-3 bg-white dark:bg-[#2A3942] rounded-xl px-3 py-2 border border-black/5 dark:border-white/5">
@@ -1565,7 +1565,7 @@ export function ChatWindow({
 
             {/* Emoji Picker Popover */}
             {showEmoji && (
-              <div className="absolute bottom-16 left-3 z-30 w-72 p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 grid grid-cols-8 gap-1">
+              <div className="absolute bottom-16 left-3 z-30 w-72 max-w-[calc(100vw-1.5rem)] p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 grid grid-cols-8 gap-1">
                 {EMOJI_PALETTE.map((emoji) => (
                   <button
                     key={emoji}
@@ -1584,7 +1584,7 @@ export function ChatWindow({
 
             {/* Daily-Use WhatsApp Attachment Grid Popover */}
             {showAttachMenu && (
-              <div className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1696,7 +1696,7 @@ export function ChatWindow({
                 }}
               />
             ) : (
-              <div className="flex items-end gap-2">
+              <div className="flex items-end gap-1.5 sm:gap-2 min-w-0">
                 <div className="flex items-center gap-0.5 shrink-0 pb-0.5">
                   <button
                     type="button"
@@ -1705,7 +1705,7 @@ export function ChatWindow({
                       setShowEmoji((v) => !v);
                     }}
                     aria-label="Insert emoji"
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
                       showEmoji
                         ? 'text-[#00A884] bg-[#00A884]/10'
                         : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
@@ -1721,7 +1721,7 @@ export function ChatWindow({
                     }}
                     aria-label="Attach media, poll, location or document"
                     title="Attach"
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
                       showAttachMenu
                         ? 'text-[#00A884] bg-[#00A884]/10'
                         : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
@@ -1751,7 +1751,7 @@ export function ChatWindow({
                   />
                 </div>
 
-                <div className="flex-1 bg-white dark:bg-[#2A3942] rounded-2xl pl-4 pr-2 py-1.5 border border-black/5 dark:border-white/5 flex items-center gap-1.5">
+                <div className="flex-1 min-w-0 bg-white dark:bg-[#2A3942] rounded-2xl pl-3 sm:pl-4 pr-1.5 sm:pr-2 py-1.5 border border-black/5 dark:border-white/5 flex items-center gap-1 sm:gap-1.5">
                   <textarea
                     ref={inputRef}
                     rows={1}
@@ -1763,7 +1763,7 @@ export function ChatWindow({
                     }}
                     onKeyDown={handleKeyDown}
                     placeholder={editingMsg ? 'Edit your message...' : 'Type a message'}
-                    className="flex-1 resize-none bg-transparent text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none max-h-[120px] leading-5 py-1"
+                    className="flex-1 min-w-0 w-full resize-none bg-transparent text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none max-h-[120px] leading-5 py-1"
                   />
                   {!editingMsg && (
                     <button
@@ -1788,7 +1788,7 @@ export function ChatWindow({
                       type="button"
                       onClick={handleSendText}
                       aria-label={editingMsg ? 'Save edit' : 'Send message'}
-                      className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
                     >
                       {editingMsg ? <Check className="w-5 h-5" /> : <Send className="w-5 h-5 ml-0.5" />}
                     </button>
@@ -1801,7 +1801,7 @@ export function ChatWindow({
                       }}
                       aria-label="Record voice message"
                       title="Record voice note"
-                      className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
                     >
                       <Mic className="w-5 h-5" />
                     </button>

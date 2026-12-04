@@ -368,7 +368,7 @@ export function Sidebar({
       </nav>
 
       {/* Main List Column */}
-      <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
+      <div className="flex-1 md:w-[340px] lg:w-[380px] h-full min-h-0 flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
         {/* Top Bar (Emerald Chat #075E54) */}
         <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1455,7 +1455,7 @@ export function Sidebar({
         {/* Mobile Bottom Tab Bar (Chats, Updates, Communities, Calls) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden h-14 bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
+          className="md:hidden min-h-14 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
         >
           <button
             type="button"
