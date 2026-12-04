@@ -49,6 +49,88 @@ const PROFILE_KEY = 'baatcheet_profile_v1';
 const THEME_KEY = 'baatcheet_theme_v1';
 const CHAT_THEME_KEY = 'baatcheet_chat_theme_v1';
 
+type AdaptiveQualityTier = 'fullhd' | 'hd' | 'low' | 'ultralow';
+
+const ADAPTIVE_QUALITY_PROFILES: Record<
+  AdaptiveQualityTier,
+  {
+    videoBitrate: number;
+    scaleDown: number;
+    maxFramerate: number;
+    audioBitrate: number;
+    videoLabel: string;
+    audioLabel: string;
+    signal: 'good' | 'fair' | 'poor';
+  }
+> = {
+  fullhd: {
+    videoBitrate: 2_500_000,
+    scaleDown: 1.0,
+    maxFramerate: 30,
+    audioBitrate: 64_000,
+    videoLabel: '1080p Full HD',
+    audioLabel: 'HD Voice',
+    signal: 'good',
+  },
+  hd: {
+    videoBitrate: 900_000,
+    scaleDown: 1.5,
+    maxFramerate: 24,
+    audioBitrate: 36_000,
+    videoLabel: '720p HD',
+    audioLabel: 'Balanced',
+    signal: 'good',
+  },
+  low: {
+    videoBitrate: 250_000,
+    scaleDown: 3.0,
+    maxFramerate: 15,
+    audioBitrate: 18_000,
+    videoLabel: 'Low Data',
+    audioLabel: 'Data Saver',
+    signal: 'fair',
+  },
+  ultralow: {
+    videoBitrate: 85_000,
+    scaleDown: 4.5,
+    maxFramerate: 10,
+    audioBitrate: 10_000,
+    videoLabel: 'Low KB/s',
+    audioLabel: 'Low KB/s',
+    signal: 'poor',
+  },
+};
+
+async function applyAdaptiveBitrate(
+  pc: RTCPeerConnection,
+  tier: AdaptiveQualityTier,
+  isScreenSharing = false
+) {
+  const profile = ADAPTIVE_QUALITY_PROFILES[tier];
+  for (const sender of pc.getSenders()) {
+    if (!sender.track) continue;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      if (sender.track.kind === 'video') {
+        params.degradationPreference = 'maintain-framerate';
+        params.encodings[0].maxBitrate = profile.videoBitrate;
+        params.encodings[0].maxFramerate = profile.maxFramerate;
+        params.encodings[0].scaleResolutionDownBy = isScreenSharing
+          ? Math.min(profile.scaleDown, 2.0)
+          : profile.scaleDown;
+      } else if (sender.track.kind === 'audio') {
+        params.encodings[0].maxBitrate = profile.audioBitrate;
+      }
+      await sender.setParameters(params);
+    } catch {
+      // Ignore if browser rejects parameter update mid-renegotiation
+    }
+  }
+}
+
 interface SavedProfile {
   userId?: string;
   sessionToken?: string;
@@ -194,6 +276,7 @@ export default function App() {
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedSinkId, setSelectedSinkId] = useState('');
   const [callQuality, setCallQuality] = useState<'good' | 'fair' | 'poor'>('good');
+  const [qualityTier, setQualityTier] = useState<AdaptiveQualityTier>('fullhd');
   const [callDurationSec, setCallDurationSec] = useState(0);
   const [callMinimized, setCallMinimized] = useState(false);
   const [mediaWarning, setMediaWarning] = useState<string | null>(null);
@@ -473,8 +556,9 @@ export default function App() {
         video: wantVideo
           ? {
               facingMode: facingModeRef.current,
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              frameRate: { ideal: 30, max: 30 },
             }
           : false,
       });
@@ -568,6 +652,7 @@ export default function App() {
           }
           setCallState((prev) => (prev ? { ...prev, status: 'connected' } : null));
           startCallTimer();
+          applyAdaptiveBitrate(pc, 'fullhd', false);
         } else if (pc.connectionState === 'failed') {
           showToast('Call connection dropped due to network.');
         }
@@ -637,9 +722,13 @@ export default function App() {
     };
   }, [callState?.callId, speakerMode, pickSinkForMode]);
 
-  // Monitor WebRTC network connection quality while connected
+  // Adaptive Bitrate & Resolution Scaling (Full HD on good network -> Low KB/s on slow network)
   useEffect(() => {
     if (!callState || callState.status !== 'connected') return;
+    let currentTier: AdaptiveQualityTier = 'fullhd';
+    setQualityTier('fullhd');
+    setCallQuality('good');
+
     const id = window.setInterval(async () => {
       const firstPc = peerConnectionsRef.current.values().next().value as
         | RTCPeerConnection
@@ -648,24 +737,51 @@ export default function App() {
       try {
         const stats = await firstPc.getStats();
         let rttMs = 0;
+        let availableBitrate = Infinity;
+        let packetsSent = 0;
+        let packetsLost = 0;
+
         stats.forEach((report) => {
-          if (
-            report.type === 'candidate-pair' &&
-            report.state === 'succeeded' &&
-            typeof report.currentRoundTripTime === 'number'
-          ) {
-            rttMs = report.currentRoundTripTime * 1000;
+          if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+            if (typeof report.currentRoundTripTime === 'number') {
+              rttMs = report.currentRoundTripTime * 1000;
+            }
+            if (typeof report.availableOutgoingBitrate === 'number' && report.availableOutgoingBitrate > 0) {
+              availableBitrate = report.availableOutgoingBitrate;
+            }
+          } else if (report.type === 'outbound-rtp' && typeof report.packetsSent === 'number') {
+            packetsSent += report.packetsSent;
+          } else if (report.type === 'remote-inbound-rtp' && typeof report.packetsLost === 'number') {
+            packetsLost += Math.max(0, report.packetsLost);
           }
         });
-        if (rttMs > 380) setCallQuality('poor');
-        else if (rttMs > 160) setCallQuality('fair');
-        else setCallQuality('good');
+
+        const totalPackets = packetsSent + packetsLost;
+        const lossPct = totalPackets > 20 ? (packetsLost / totalPackets) * 100 : 0;
+
+        let nextTier: AdaptiveQualityTier = 'fullhd';
+        if (rttMs > 450 || lossPct > 8 || availableBitrate < 180_000) {
+          nextTier = 'ultralow';
+        } else if (rttMs > 250 || lossPct > 4 || availableBitrate < 600_000) {
+          nextTier = 'low';
+        } else if (rttMs > 130 || lossPct > 1.5 || availableBitrate < 1_800_000) {
+          nextTier = 'hd';
+        }
+
+        if (nextTier !== currentTier) {
+          currentTier = nextTier;
+          setQualityTier(nextTier);
+          setCallQuality(ADAPTIVE_QUALITY_PROFILES[nextTier].signal);
+          for (const pc of peerConnectionsRef.current.values()) {
+            applyAdaptiveBitrate(pc, nextTier, screenSharing);
+          }
+        }
       } catch {
-        // Ignore
+        // Ignore stats error
       }
-    }, 3000);
+    }, 2500);
     return () => clearInterval(id);
-  }, [callState?.status, callState?.callId]);
+  }, [callState?.status, callState?.callId, screenSharing]);
 
   useEffect(() => {
     if (!activeConvId || !currentUser) return;
@@ -2372,6 +2488,11 @@ export default function App() {
           audioDevices={audioDevices}
           selectedSinkId={selectedSinkId}
           callQuality={callQuality}
+          callQualityLabel={
+            callState.callType === 'video' && !videoOff
+              ? ADAPTIVE_QUALITY_PROFILES[qualityTier].videoLabel
+              : ADAPTIVE_QUALITY_PROFILES[qualityTier].audioLabel
+          }
           durationSec={callDurationSec}
           minimized={callMinimized}
           mediaWarning={mediaWarning}
