@@ -1156,15 +1156,15 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(profile),
       });
-      if (res.status === 404) {
+      const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (res.status === 404 && (!json || typeof json.ok !== 'boolean')) {
         // Fallback to WebSocket auth when running against local server.ts
         setSavedProfile(profile);
         return;
       }
-      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!res.ok || !json.ok) {
+      if (!res.ok || !json?.ok) {
         clearStoredProfile(initialParams.isNewSession);
-        setAuthError(String(json.message || 'Could not authenticate. Please try again.'));
+        setAuthError(String(json?.message || 'Could not authenticate. Please try again.'));
         return;
       }
       const nextSaved = applyAuthReadyPayload(json);
