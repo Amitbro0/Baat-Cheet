@@ -106,6 +106,7 @@ export class BaatCheetHub extends DurableObject<Env> {
   private activityLogs: ActivityLog[] = [];
   private activeCalls = new Map<string, CallRecord>();
   private initialized = false;
+  private sessionSweepTimer: ReturnType<typeof setInterval> | null = null;
 
   private ensureInit() {
     if (this.initialized) return;
@@ -275,6 +276,85 @@ export class BaatCheetHub extends DurableObject<Env> {
       }
     }
     return false;
+  }
+
+  private enforceSingleSessionSweep() {
+    this.ensureInit();
+    const byUser = new Map<string, WebSocket[]>();
+    let openCount = 0;
+
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      openCount += 1;
+      const uid = this.getWsUserId(ws);
+      if (!uid) continue;
+      const list = byUser.get(uid) || [];
+      list.push(ws);
+      byUser.set(uid, list);
+    }
+
+    if (openCount === 0 && this.sessionSweepTimer) {
+      clearInterval(this.sessionSweepTimer);
+      this.sessionSweepTimer = null;
+      return;
+    }
+
+    let tokensChanged = false;
+    let usersChanged = false;
+
+    for (const [uid, sockets] of byUser.entries()) {
+      if (sockets.length < 2) continue;
+
+      if (this.sessionTokens[uid]) {
+        delete this.sessionTokens[uid];
+        tokensChanged = true;
+      }
+
+      for (const sock of sockets) {
+        try {
+          sock.send(
+            JSON.stringify({
+              event: 'auth:force-logout',
+              payload: {
+                message:
+                  'Security Alert: This ID was detected active on 2 devices at the same time. Both devices have been logged out. Your chats remain saved.',
+              },
+            })
+          );
+        } catch {
+          // Ignore send error
+        }
+        try {
+          sock.serializeAttachment({ userId: null } satisfies WsAttachment);
+          sock.close(4001, 'Logged out: multiple devices detected');
+        } catch {
+          // Ignore close error
+        }
+      }
+
+      const user = this.store.users[uid];
+      if (user) {
+        user.online = false;
+        user.lastSeen = Date.now();
+        usersChanged = true;
+        this.broadcastAll('user:updated', { user });
+        this.logActivity(
+          'security:multi-device-logout',
+          `${user.name} (${user.code})`,
+          `Detected ${sockets.length} concurrent devices; logged out all sessions`
+        );
+      }
+    }
+
+    if (tokensChanged) this.saveSessionTokens();
+    if (usersChanged) this.saveUsers();
+  }
+
+  private ensureSessionSweepTimer() {
+    if (this.sessionSweepTimer) return;
+    this.sessionSweepTimer = setInterval(() => {
+      this.enforceSingleSessionSweep();
+    }, 4000);
   }
 
   private sendToUser(userId: string, event: string, payload: unknown) {
@@ -1065,6 +1145,8 @@ export class BaatCheetHub extends DurableObject<Env> {
       if (result.broadcastNewOrOnline) {
         this.broadcastAll('user:updated', { user: result.user }, result.user.id);
       }
+      this.ensureSessionSweepTimer();
+      this.enforceSingleSessionSweep();
       return;
     }
 
