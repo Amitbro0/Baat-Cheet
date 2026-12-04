@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baatcheet-shell-v2';
+const CACHE_NAME = 'baatcheet-shell-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

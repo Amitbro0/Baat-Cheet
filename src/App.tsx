@@ -903,6 +903,7 @@ export default function App() {
           clearStoredProfile(initialParams.isNewSession);
           cleanupCall();
           if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+          unmounted = true;
           wsRef.current?.close();
           wsRef.current = null;
           handledConnectRef.current = false;
@@ -918,7 +919,7 @@ export default function App() {
           setAuthError(
             String(
               payload.message ||
-                'You were logged out because this ID was logged in on another device.'
+                'You were logged out because this ID was logged in on another device. Your chats remain saved.'
             )
           );
           return;
@@ -1388,8 +1389,28 @@ export default function App() {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (unmounted) return;
+        if (ev.code === 4001) {
+          clearStoredProfile(initialParams.isNewSession);
+          cleanupCall();
+          wsRef.current = null;
+          handledConnectRef.current = false;
+          setSavedProfile(null);
+          setCurrentUser(null);
+          setActiveConvId(null);
+          setShowProfileEdit(false);
+          setConversations([]);
+          setMessagesByConv({});
+          setUsersMap({});
+          setCalls([]);
+          setStatuses([]);
+          setAuthError(
+            ev.reason ||
+              'You were logged out because this ID was logged in on another device. Your chats remain saved.'
+          );
+          return;
+        }
         reconnectTimerRef.current = window.setTimeout(connect, 1800);
       };
     }
