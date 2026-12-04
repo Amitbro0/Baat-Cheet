@@ -578,17 +578,19 @@ export class BaatCheetHub extends DurableObject<Env> {
 
         if (activeElsewhere && forceLogin) {
           for (const sock of this.ctx.getWebSockets()) {
-            if (this.getWsUserId(sock) === found.id && sock.readyState === WebSocket.OPEN) {
+            if (this.getWsUserId(sock) === found.id) {
               try {
-                sock.send(
-                  JSON.stringify({
-                    event: 'auth:force-logout',
-                    payload: {
-                      message:
-                        'You were logged out because this ID was logged in on another device.',
-                    },
-                  })
-                );
+                if (sock.readyState === WebSocket.OPEN) {
+                  sock.send(
+                    JSON.stringify({
+                      event: 'auth:force-logout',
+                      payload: {
+                        message:
+                          'You were logged out because this ID was logged in on another device. Your chats remain saved.',
+                      },
+                    })
+                  );
+                }
                 sock.serializeAttachment({ userId: null } satisfies WsAttachment);
                 sock.close(4001, 'Logged in on another device');
               } catch {

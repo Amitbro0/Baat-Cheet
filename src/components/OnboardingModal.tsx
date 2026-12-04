@@ -108,6 +108,7 @@ export function OnboardingModal({
         about: about.trim() || 'Hey there! I am using BaatCheet.',
         avatarUrl,
         avatarColor,
+        forceLogin: Boolean(loginConflictMessage),
       });
       return;
     }
@@ -472,12 +473,14 @@ export function OnboardingModal({
                   Cancel
                 </button>
               )}
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#00A884] hover:bg-[#008f6f] text-white text-sm font-semibold transition-colors shadow-xs"
-              >
-                {isEdit ? 'Save Profile' : authTab === 'login' ? 'Login & Restore Chats' : 'Create Account'}
-              </button>
+              {!(loginConflictMessage && !isEdit && authTab === 'login') && (
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-[#00A884] hover:bg-[#008f6f] text-white text-sm font-semibold transition-colors shadow-xs"
+                >
+                  {isEdit ? 'Save Profile' : authTab === 'login' ? 'Login & Restore Chats' : 'Create Account'}
+                </button>
+              )}
             </div>
           </div>
         </form>
