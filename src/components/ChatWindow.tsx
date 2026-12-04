@@ -120,11 +120,57 @@ interface ChatWindowProps {
 }
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-const EMOJI_PALETTE = [
-  '😀', '😂', '🥹', '😍', '🤩', '😎', '🥳', '🤔',
-  '🙏', '👍', '👎', '👏', '🙌', '🔥', '❤️', '💯',
-  '🎉', '✨', '📞', '📹', '🎵', '☕', '🚀', '✅',
-];
+const EMOJI_CATEGORIES = [
+  {
+    id: 'smileys',
+    label: '😀',
+    title: 'Smileys',
+    emojis: [
+      '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
+      '🥹', '😊', '😇', '🙂', '😉', '😌', '😍', '🥰',
+      '😘', '😗', '😋', '😛', '😝', '😜', '🤪', '🤨',
+      '🧐', '🤓', '😎', '🤩', '🥳', '😏', '😒', '😞',
+      '😔', '😟', '😕', '😣', '😖', '😫', '😩', '🥺',
+      '😢', '😭', '😤', '😠', '😡', '🤬', '🤯', '😳',
+      '🥵', '🥶', '😱', '😨', '😰', '🤗', '🤔', '🫣',
+      '🤭', '🤫', '🤥', '😶', '😐', '😑', '😬', '🙄',
+      '😮', '😴', '🤤', '😪', '😵', '🤢', '🤮', '🤧',
+    ],
+  },
+  {
+    id: 'love',
+    label: '❤️',
+    title: 'Love',
+    emojis: [
+      '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍',
+      '💔', '❤️‍🔥', '💕', '💞', '💓', '💗', '💖', '💘',
+      '💝', '💟', '💌', '💋', '🫶', '🤗', '🥰', '😍',
+      '😘', '🌹', '🌷', '🌸', '🌺', '💐', '💍', '✨',
+    ],
+  },
+  {
+    id: 'hands',
+    label: '👍',
+    title: 'Hands',
+    emojis: [
+      '👍', '👎', '👏', '🙌', '🫶', '🤝', '🙏', '✌️',
+      '🤞', '🫰', '🤟', '🤘', '👌', '🤌', '🤏', '👈',
+      '👉', '👆', '👇', '☝️', '✋', '🤚', '👋', '🤙',
+      '💪', '✍️', '🫡', '🫂',
+    ],
+  },
+  {
+    id: 'vibes',
+    label: '🔥',
+    title: 'Vibes',
+    emojis: [
+      '🔥', '💯', '✨', '🎉', '🎊', '🎈', '🎁', '🏆',
+      '⭐', '🌟', '💫', '⚡', '💥', '💢', '💤', '💬',
+      '👀', '👑', '💎', '🚀', '🎶', '🎵', '☕', '🍵',
+      '🍕', '🍔', '🍰', '🍫', '🥂', '✅', '❌', '⚠️',
+    ],
+  },
+] as const;
 
 function formatBytes(bytes = 0): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -190,6 +236,7 @@ export function ChatWindow({
   const [text, setText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [emojiCategory, setEmojiCategory] = useState<(typeof EMOJI_CATEGORIES)[number]['id']>('smileys');
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [previewMedia, setPreviewMedia] = useState<{
@@ -397,8 +444,11 @@ export function ChatWindow({
     setDeleteTargetIds(null);
   }, [conversation?.id]);
 
+  const prevConvIdRef = useRef<string | null>(null);
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const isNewConv = prevConvIdRef.current !== (conversation?.id ?? null);
+    prevConvIdRef.current = conversation?.id ?? null;
+    listEndRef.current?.scrollIntoView({ behavior: isNewConv ? 'auto' : 'smooth' });
   }, [messages.length, conversation?.id, typingEntries.length]);
 
   const filteredMessages = useMemo(() => {
@@ -643,7 +693,7 @@ export function ChatWindow({
       <div className="flex-1 h-full min-h-0 flex flex-col min-w-0">
         {/* Chat Header OR Multi-Select Toolbar */}
         {selectMode ? (
-          <header className="h-16 px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
+          <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -692,7 +742,7 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className="h-16 px-2 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-20 relative shadow-xs">
+          <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-20 relative shadow-xs">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               <button
                 type="button"
@@ -938,7 +988,7 @@ export function ChatWindow({
 
         {/* Messages Timeline */}
         <div
-          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden wa-chat-wallpaper px-2.5 sm:px-6 lg:px-12 py-4 space-y-1.5"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden wa-chat-scroll wa-chat-wallpaper px-2.5 sm:px-6 lg:px-12 py-4 space-y-1.5"
           onClick={() => {
             if (showEmoji) setShowEmoji(false);
             if (showAttachMenu) setShowAttachMenu(false);
@@ -1086,7 +1136,7 @@ export function ChatWindow({
                   <div
                     className={`relative min-w-0 max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(11,20,26,0.12)] [overflow-wrap:anywhere] ${
                       isMine
-                        ? 'bg-[#E7FFDB] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
+                        ? 'wa-bubble-mine bg-[#E7FFDB] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
                         : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
                     }`}
                   >
@@ -1687,20 +1737,43 @@ export function ChatWindow({
 
             {/* Emoji Picker Popover */}
             {showEmoji && (
-              <div className="absolute bottom-16 left-3 z-30 w-72 max-w-[calc(100vw-1.5rem)] p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 grid grid-cols-8 gap-1">
-                {EMOJI_PALETTE.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => {
-                      setText((prev) => prev + emoji);
-                      inputRef.current?.focus();
-                    }}
-                    className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-lg transition-transform hover:scale-110"
-                  >
-                    {emoji}
-                  </button>
-                ))}
+              <div className="absolute bottom-16 left-3 z-30 w-76 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 overflow-hidden">
+                <div className="flex items-center border-b border-black/5 dark:border-white/10 px-2 pt-1.5 gap-1">
+                  {EMOJI_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setEmojiCategory(cat.id)}
+                      title={cat.title}
+                      className={`flex-1 py-1.5 rounded-t-lg text-base transition-colors ${
+                        emojiCategory === cat.id
+                          ? 'bg-[#00A884]/15 border-b-2 border-[#00A884]'
+                          : 'hover:bg-black/5 dark:hover:bg-white/10 opacity-75'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="p-2.5 max-h-52 overflow-y-auto grid grid-cols-8 gap-1">
+                  {(EMOJI_CATEGORIES.find((c) => c.id === emojiCategory) || EMOJI_CATEGORIES[0]).emojis.map(
+                    (emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setText((prev) => prev + emoji);
+                          inputRef.current?.focus({ preventScroll: true });
+                        }}
+                        className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-lg transition-transform active:scale-110"
+                      >
+                        {emoji}
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
             )}
 

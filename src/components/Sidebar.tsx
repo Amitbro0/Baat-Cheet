@@ -45,7 +45,7 @@ import {
   Building2,
   PlusSquare,
 } from 'lucide-react';
-import type { CallRecord, ChatMessage, Conversation, StatusPost, UserProfile } from '../types';
+import type { CallRecord, ChatMessage, ChatThemeId, Conversation, StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
 import { formatCallDuration, formatLastSeen, formatListTime, formatMessageTime } from '../utils/format';
 
@@ -62,6 +62,7 @@ interface SidebarProps {
   activeConvId: string | null;
   activeTab: SidebarTab;
   darkMode: boolean;
+  chatTheme: ChatThemeId;
   typingByConv: Record<string, Record<string, 'typing' | 'recording'>>;
   onSelectTab: (tab: SidebarTab) => void;
   onSelectConv: (convId: string) => void;
@@ -73,6 +74,7 @@ interface SidebarProps {
   onOpenProfile: () => void;
   onOpenMediaCheck: () => void;
   onToggleDark: () => void;
+  onSelectChatTheme: (theme: ChatThemeId) => void;
   onCopyInviteLink: () => void;
   onOpenSecondTab: () => void;
   onOpenCreateStatus: () => void;
@@ -95,6 +97,7 @@ export function Sidebar({
   activeConvId,
   activeTab,
   darkMode,
+  chatTheme,
   typingByConv,
   onSelectTab,
   onSelectConv,
@@ -106,6 +109,7 @@ export function Sidebar({
   onOpenProfile,
   onOpenMediaCheck,
   onToggleDark,
+  onSelectChatTheme,
   onCopyInviteLink,
   onOpenSecondTab,
   onOpenCreateStatus,
@@ -371,7 +375,7 @@ export function Sidebar({
       {/* Main List Column */}
       <div className="flex-1 md:w-[340px] lg:w-[380px] h-full min-h-0 flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
         {/* Top Bar (Emerald Chat #075E54) */}
-        <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
+        <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
           <div className="flex items-center gap-2 min-w-0">
             {activeTab !== 'chats' && (
               <button
@@ -1321,12 +1325,56 @@ export function Sidebar({
                 >
                   <Palette className="w-5 h-5 text-[#667781]" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Chats & Theme</p>
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">Appearance Mode</p>
                     <p className="text-xs text-[#667781] dark:text-[#8696A0]">
-                      Current theme: {darkMode ? 'Dark' : 'Light'} (tap to switch)
+                      Current mode: {darkMode ? 'Dark' : 'Light'} (tap to switch)
                     </p>
                   </div>
                 </button>
+
+                <div className="px-4 py-3.5 bg-[#F7F8FA]/70 dark:bg-[#182229]/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#667781] dark:text-[#8696A0]">
+                      Chat Themes
+                    </p>
+                    <span className="text-[11px] font-medium text-[#008069] dark:text-[#25D366] capitalize">
+                      {chatTheme}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'default', label: 'Classic', emoji: '💬', swatch: 'from-[#EFEAE2] to-[#D9FDD3]' },
+                        { id: 'love', label: 'Love', emoji: '❤️', swatch: 'from-[#FFE4EE] to-[#FB7185]' },
+                        { id: 'romantic', label: 'Romantic', emoji: '💜', swatch: 'from-[#F3E8FF] to-[#C084FC]' },
+                        { id: 'angry', label: 'Angry', emoji: '🔥', swatch: 'from-[#FEE2E2] to-[#EF4444]' },
+                        { id: 'ocean', label: 'Ocean', emoji: '🌊', swatch: 'from-[#E0F2FE] to-[#38BDF8]' },
+                        { id: 'midnight', label: 'Midnight', emoji: '🌙', swatch: 'from-[#E0E7FF] to-[#4F46E5]' },
+                      ] as const
+                    ).map((t) => {
+                      const active = chatTheme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => onSelectChatTheme(t.id)}
+                          className={`p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 ${
+                            active
+                              ? 'border-[#00A884] bg-[#00A884]/10 ring-1 ring-[#00A884]'
+                              : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#202C33] hover:border-[#00A884]/50'
+                          }`}
+                        >
+                          <div className={`w-full h-5 rounded-md bg-gradient-to-r ${t.swatch} flex items-center justify-end px-1`}>
+                            {active && <Check className="w-3 h-3 text-[#111B21] bg-white/80 rounded-full p-0.5" />}
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                            {t.emoji} {t.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <button
                   type="button"

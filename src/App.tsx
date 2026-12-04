@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CallRecord,
   ChatMessage,
+  ChatThemeId,
   Conversation,
   LocationData,
   PeerMediaState,
@@ -45,6 +46,7 @@ const ICE_SERVERS: RTCConfiguration = {
 
 const PROFILE_KEY = 'baatcheet_profile_v1';
 const THEME_KEY = 'baatcheet_theme_v1';
+const CHAT_THEME_KEY = 'baatcheet_chat_theme_v1';
 
 interface SavedProfile {
   userId?: string;
@@ -141,6 +143,14 @@ export default function App() {
       return localStorage.getItem(THEME_KEY) === 'dark';
     } catch {
       return false;
+    }
+  });
+  const [chatTheme, setChatTheme] = useState<ChatThemeId>(() => {
+    try {
+      const saved = localStorage.getItem(CHAT_THEME_KEY) as ChatThemeId | null;
+      return saved || 'default';
+    } catch {
+      return 'default';
     }
   });
 
@@ -341,6 +351,31 @@ export default function App() {
       // Ignore
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    document.documentElement.dataset.chatTheme = chatTheme;
+    try {
+      localStorage.setItem(CHAT_THEME_KEY, chatTheme);
+    } catch {
+      // Ignore
+    }
+  }, [chatTheme]);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const resetScroll = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    vv.addEventListener('resize', resetScroll);
+    vv.addEventListener('scroll', resetScroll);
+    return () => {
+      vv.removeEventListener('resize', resetScroll);
+      vv.removeEventListener('scroll', resetScroll);
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -2068,7 +2103,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-dvh w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21]">
+    <div className="fixed inset-0 h-dvh w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21]">
       <div
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
@@ -2085,6 +2120,7 @@ export default function App() {
           activeConvId={activeConvId}
           activeTab={activeTab}
           darkMode={darkMode}
+          chatTheme={chatTheme}
           typingByConv={typingByConv}
           onSelectTab={setActiveTab}
           onSelectConv={(id) => setActiveConvId(id)}
@@ -2099,6 +2135,7 @@ export default function App() {
           }}
           onOpenMediaCheck={() => setShowMediaCheck(true)}
           onToggleDark={() => setDarkMode((d) => !d)}
+          onSelectChatTheme={setChatTheme}
           onCopyInviteLink={handleCopyInviteLink}
           onOpenSecondTab={handleOpenSecondTab}
           onOpenCreateStatus={() => setShowCreateStatus(true)}

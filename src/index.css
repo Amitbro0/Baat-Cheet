@@ -16,6 +16,13 @@
     overflow: hidden;
     font-family: var(--font-sans);
     overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, .font-display {
@@ -37,6 +44,112 @@
 .dark .wa-chat-wallpaper {
   background-color: #0B141A;
   background-image: url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23E9EDEF' stroke-width='1.1' stroke-opacity='0.05'%3E%3Cpath d='M18 22h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H25l-7 6v-6a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='85' cy='28' r='9'/%3E%3Cpath d='M81 28l3 3 5-6'/%3E%3Cpath d='M75 76c0-4 3-7 7-7h12a7 7 0 0 1 7 7v6a7 7 0 0 1-7 7H82l-7 5v-18z'/%3E%3Cpath d='M22 80a10 10 0 0 1 16-8M36 92a10 10 0 0 1-14-12'/%3E%3Cpath d='M52 50l6 4-6 4z'/%3E%3Crect x='46' y='46' width='16' height='16' rx='4'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Smooth momentum scrolling for chat lists */
+.wa-chat-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* Theme 1: Love */
+[data-chat-theme="love"] .wa-chat-wallpaper {
+  background-color: #FFF0F5;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23E11D48' stroke-width='1.2' stroke-opacity='0.14'%3E%3Cpath d='M28 32c-4-5-12-3-12 4 0 7 12 14 12 14s12-7 12-14c0-7-8-9-12-4z'/%3E%3Cpath d='M86 78c-3-4-9-2-9 3 0 5 9 10 9 10s9-5 9-10c0-5-6-7-9-3z'/%3E%3Ccircle cx='88' cy='28' r='5'/%3E%3Cpath d='M26 88l4-8 4 8-7-5h6z'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #FFF0F5 0%, #FFE4EE 100%);
+}
+.dark[data-chat-theme="love"] .wa-chat-wallpaper {
+  background-color: #1F0D15;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23FB7185' stroke-width='1.2' stroke-opacity='0.12'%3E%3Cpath d='M28 32c-4-5-12-3-12 4 0 7 12 14 12 14s12-7 12-14c0-7-8-9-12-4z'/%3E%3Cpath d='M86 78c-3-4-9-2-9 3 0 5 9 10 9 10s9-5 9-10c0-5-6-7-9-3z'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #240E18 0%, #14080D 100%);
+}
+[data-chat-theme="love"] .wa-bubble-mine {
+  background-color: #FFE4EE;
+}
+.dark[data-chat-theme="love"] .wa-bubble-mine {
+  background-color: #7A183B;
+}
+
+/* Theme 2: Romantic */
+[data-chat-theme="romantic"] .wa-chat-wallpaper {
+  background-color: #FDF2F8;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%239333EA' stroke-width='1.1' stroke-opacity='0.13'%3E%3Cpath d='M30 22l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3Cpath d='M88 76l2 5 5 2-5 2-2 5-2-5-5-2 5-2z'/%3E%3Cpath d='M78 24a8 8 0 1 0 10 10 6 6 0 1 1-10-10z'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #FDF2F8 0%, #F3E8FF 100%);
+}
+.dark[data-chat-theme="romantic"] .wa-chat-wallpaper {
+  background-color: #170C20;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23C084FC' stroke-width='1.1' stroke-opacity='0.11'%3E%3Cpath d='M30 22l2 6 6 2-6 2-2 6-2-6-6-2 6-2z'/%3E%3Cpath d='M88 76l2 5 5 2-5 2-2 5-2-5-5-2 5-2z'/%3E%3Cpath d='M78 24a8 8 0 1 0 10 10 6 6 0 1 1-10-10z'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #1E0F29 0%, #100718 100%);
+}
+[data-chat-theme="romantic"] .wa-bubble-mine {
+  background-color: #F3E8FF;
+}
+.dark[data-chat-theme="romantic"] .wa-bubble-mine {
+  background-color: #581C87;
+}
+
+/* Theme 3: Angry */
+[data-chat-theme="angry"] .wa-chat-wallpaper {
+  background-color: #FFF1F2;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23DC2626' stroke-width='1.2' stroke-opacity='0.13'%3E%3Cpath d='M32 18l-6 14h8l-4 12 12-16h-8z'/%3E%3Cpath d='M84 70l-5 12h7l-3 10 10-14h-7z'/%3E%3Cpath d='M22 84l10-10M22 74l10 10'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #FFF1F2 0%, #FEE2E2 100%);
+}
+.dark[data-chat-theme="angry"] .wa-chat-wallpaper {
+  background-color: #1D090B;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23F87171' stroke-width='1.2' stroke-opacity='0.11'%3E%3Cpath d='M32 18l-6 14h8l-4 12 12-16h-8z'/%3E%3Cpath d='M84 70l-5 12h7l-3 10 10-14h-7z'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #260A0D 0%, #120507 100%);
+}
+[data-chat-theme="angry"] .wa-bubble-mine {
+  background-color: #FEE2E2;
+}
+.dark[data-chat-theme="angry"] .wa-bubble-mine {
+  background-color: #7F1D1D;
+}
+
+/* Theme 4: Ocean Calm */
+[data-chat-theme="ocean"] .wa-chat-wallpaper {
+  background-color: #ECFEFF;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%230284C7' stroke-width='1.1' stroke-opacity='0.13'%3E%3Cpath d='M12 32c8-6 16-6 24 0s16 6 24 0 16-6 24 0 16 6 24 0'/%3E%3Cpath d='M12 82c8-6 16-6 24 0s16 6 24 0 16-6 24 0 16 6 24 0'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #ECFEFF 0%, #E0F2FE 100%);
+}
+.dark[data-chat-theme="ocean"] .wa-chat-wallpaper {
+  background-color: #081822;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2338BDF8' stroke-width='1.1' stroke-opacity='0.1'%3E%3Cpath d='M12 32c8-6 16-6 24 0s16 6 24 0 16-6 24 0 16 6 24 0'/%3E%3Cpath d='M12 82c8-6 16-6 24 0s16 6 24 0 16-6 24 0 16 6 24 0'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #0A1D29 0%, #061118 100%);
+}
+[data-chat-theme="ocean"] .wa-bubble-mine {
+  background-color: #DBEAFE;
+}
+.dark[data-chat-theme="ocean"] .wa-bubble-mine {
+  background-color: #075985;
+}
+
+/* Theme 5: Midnight Neon */
+[data-chat-theme="midnight"] .wa-chat-wallpaper {
+  background-color: #EEF2FF;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%234F46E5' stroke-width='1.1' stroke-opacity='0.12'%3E%3Crect x='18' y='18' width='16' height='16' rx='4'/%3E%3Ccircle cx='86' cy='86' r='8'/%3E%3Cpath d='M78 24h16M86 16v16'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #EEF2FF 0%, #E0E7FF 100%);
+}
+.dark[data-chat-theme="midnight"] .wa-chat-wallpaper {
+  background-color: #090D1C;
+  background-image:
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23818CF8' stroke-width='1.1' stroke-opacity='0.12'%3E%3Crect x='18' y='18' width='16' height='16' rx='4'/%3E%3Ccircle cx='86' cy='86' r='8'/%3E%3Cpath d='M78 24h16M86 16v16'/%3E%3C/g%3E%3C/svg%3E"),
+    linear-gradient(160deg, #0D1226 0%, #060812 100%);
+}
+[data-chat-theme="midnight"] .wa-bubble-mine {
+  background-color: #E0E7FF;
+}
+.dark[data-chat-theme="midnight"] .wa-bubble-mine {
+  background-color: #3730A3;
 }
 
 .wa-call-bg {
