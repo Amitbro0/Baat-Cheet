@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   MessageSquare,
@@ -374,8 +375,8 @@ export function Sidebar({
 
       {/* Main List Column */}
       <div className="flex-1 md:w-[340px] lg:w-[380px] h-full min-h-0 flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
-        {/* Top Bar (Emerald Chat #075E54) */}
-        <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
+        {/* Top Bar (Apple Frosted Emerald Header) */}
+        <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 apple-glass-header text-white flex items-center justify-between gap-2 shrink-0 shadow-[0_2px_16px_rgba(0,0,0,0.08)] border-b border-white/10 relative z-20">
           <div className="flex items-center gap-2 min-w-0">
             {activeTab !== 'chats' && (
               <button
@@ -1499,8 +1500,10 @@ export function Sidebar({
                 <Pencil className="w-4 h-4" />
               </button>
             )}
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 if (activeTab === 'chats') onSelectTab('contacts');
                 else if (activeTab === 'status') onOpenCreateStatus();
@@ -1508,20 +1511,20 @@ export function Sidebar({
                 else if (activeTab === 'calls') onSelectTab('contacts');
               }}
               aria-label="Quick action"
-              className="w-13 h-13 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-[#002109] shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+              className="w-13 h-13 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-[#002109] shadow-[0_10px_25px_rgba(37,211,102,0.35)] flex items-center justify-center transition-colors"
             >
               {activeTab === 'chats' && <PlusSquare className="w-6 h-6" />}
               {activeTab === 'status' && <Camera className="w-6 h-6" />}
               {activeTab === 'communities' && <UserPlus className="w-6 h-6" />}
               {activeTab === 'calls' && <Phone className="w-6 h-6" />}
-            </button>
+            </motion.button>
           </div>
         )}
 
-        {/* Mobile Bottom Tab Bar (Chats, Updates, Communities, Calls) */}
+        {/* Mobile Bottom Tab Bar (Apple Frosted Glass) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden min-h-14 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
+          className="md:hidden min-h-14 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] apple-glass border-t border-black/[0.06] dark:border-white/[0.08] grid grid-cols-4 shrink-0"
         >
           <button
             type="button"

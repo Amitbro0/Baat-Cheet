@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Video,
@@ -693,7 +694,7 @@ export function ChatWindow({
       <div className="flex-1 h-full min-h-0 flex flex-col min-w-0">
         {/* Chat Header OR Multi-Select Toolbar */}
         {selectMode ? (
-          <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
+          <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-4 apple-glass-header text-white flex items-center justify-between gap-3 shrink-0 z-20 border-b border-white/10">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -742,7 +743,7 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-20 relative shadow-xs">
+          <header className="h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] px-2 sm:px-4 apple-glass-header text-white border-b border-white/10 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 z-20 relative shadow-[0_2px_16px_rgba(0,0,0,0.08)]">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               <button
                 type="button"
@@ -1111,7 +1112,10 @@ export function ChatWindow({
                   </div>
                 )}
 
-                <div
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
                   onClick={() => {
                     if (selectMode) toggleSelectMessage(msg.id);
                   }}
@@ -1662,7 +1666,7 @@ export function ChatWindow({
                       </div>
                     )}
                   </div>
-                </div>
+                </motion.div>
               </div>
             );
           })}
@@ -1695,7 +1699,7 @@ export function ChatWindow({
             </button>
           </div>
         ) : (
-          <footer className="bg-[#F0F2F5] dark:bg-[#202C33] px-2 sm:px-4 py-2 sm:py-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-black/5 dark:border-white/5 shrink-0 relative">
+          <footer className="apple-glass px-2 sm:px-4 py-2 sm:py-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-black/[0.06] dark:border-white/[0.08] shrink-0 relative">
             {/* Reply / Edit Banner */}
             {(replyTo || editingMsg) && (
               <div className="mb-2 flex items-center justify-between gap-3 bg-white dark:bg-[#2A3942] rounded-xl px-3 py-2 border border-black/5 dark:border-white/5">
@@ -1736,50 +1740,65 @@ export function ChatWindow({
             )}
 
             {/* Emoji Picker Popover */}
-            {showEmoji && (
-              <div className="absolute bottom-16 left-3 z-30 w-76 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 overflow-hidden">
-                <div className="flex items-center border-b border-black/5 dark:border-white/10 px-2 pt-1.5 gap-1">
-                  {EMOJI_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => setEmojiCategory(cat.id)}
-                      title={cat.title}
-                      className={`flex-1 py-1.5 rounded-t-lg text-base transition-colors ${
-                        emojiCategory === cat.id
-                          ? 'bg-[#00A884]/15 border-b-2 border-[#00A884]'
-                          : 'hover:bg-black/5 dark:hover:bg-white/10 opacity-75'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="p-2.5 max-h-52 overflow-y-auto grid grid-cols-8 gap-1">
-                  {(EMOJI_CATEGORIES.find((c) => c.id === emojiCategory) || EMOJI_CATEGORIES[0]).emojis.map(
-                    (emoji) => (
+            <AnimatePresence>
+              {showEmoji && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+                  className="absolute bottom-16 left-3 z-30 w-76 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white/92 dark:bg-[#233138]/92 backdrop-blur-xl shadow-[0_16px_40px_rgba(0,0,0,0.18)] border border-black/10 dark:border-white/10 overflow-hidden origin-bottom-left"
+                >
+                  <div className="flex items-center border-b border-black/5 dark:border-white/10 px-2 pt-1.5 gap-1">
+                    {EMOJI_CATEGORIES.map((cat) => (
                       <button
-                        key={emoji}
+                        key={cat.id}
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setText((prev) => prev + emoji);
-                          inputRef.current?.focus({ preventScroll: true });
-                        }}
-                        className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-lg transition-transform active:scale-110"
+                        onClick={() => setEmojiCategory(cat.id)}
+                        title={cat.title}
+                        className={`flex-1 py-1.5 rounded-t-lg text-base transition-colors ${
+                          emojiCategory === cat.id
+                            ? 'bg-[#00A884]/15 border-b-2 border-[#00A884]'
+                            : 'hover:bg-black/5 dark:hover:bg-white/10 opacity-75'
+                        }`}
                       >
-                        {emoji}
+                        {cat.label}
                       </button>
-                    )
-                  )}
-                </div>
-              </div>
-            )}
+                    ))}
+                  </div>
+                  <div className="p-2.5 max-h-52 overflow-y-auto grid grid-cols-8 gap-1">
+                    {(EMOJI_CATEGORIES.find((c) => c.id === emojiCategory) || EMOJI_CATEGORIES[0]).emojis.map(
+                      (emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setText((prev) => prev + emoji);
+                            inputRef.current?.focus({ preventScroll: true });
+                          }}
+                          className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-lg transition-transform active:scale-125"
+                        >
+                          {emoji}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Daily-Use WhatsApp Attachment Grid Popover */}
-            {showAttachMenu && (
-              <div className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+            <AnimatePresence>
+              {showAttachMenu && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+                  className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white/92 dark:bg-[#233138]/92 backdrop-blur-xl shadow-[0_16px_40px_rgba(0,0,0,0.2)] border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF] origin-bottom-left"
+                >
                 <button
                   type="button"
                   onClick={() => {
@@ -1868,8 +1887,9 @@ export function ChatWindow({
                   </span>
                   <span className="font-medium">Contact</span>
                 </button>
-              </div>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {isRecording ? (
               <VoiceNoteRecorder
@@ -1979,28 +1999,38 @@ export function ChatWindow({
 
                 <div className="shrink-0 pb-0.5">
                   {text.trim().length > 0 ? (
-                    <button
+                    <motion.button
+                      key="send-btn"
                       type="button"
+                      initial={{ scale: 0.85 }}
+                      animate={{ scale: 1 }}
+                      whileTap={{ scale: 0.88 }}
+                      transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={handleSendText}
                       aria-label={editingMsg ? 'Save edit' : 'Send message'}
-                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,168,132,0.35)]"
                     >
                       {editingMsg ? <Check className="w-5 h-5" /> : <Send className="w-5 h-5 ml-0.5" />}
-                    </button>
+                    </motion.button>
                   ) : (
-                    <button
+                    <motion.button
+                      key="mic-btn"
                       type="button"
+                      initial={{ scale: 0.85 }}
+                      animate={{ scale: 1 }}
+                      whileTap={{ scale: 0.88 }}
+                      transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                       onClick={() => {
                         setIsRecording(true);
                         onTyping(true, 'recording');
                       }}
                       aria-label="Record voice message"
                       title="Record voice note"
-                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
+                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,168,132,0.35)]"
                     >
                       <Mic className="w-5 h-5" />
-                    </button>
+                    </motion.button>
                   )}
                 </div>
               </div>
@@ -2326,26 +2356,36 @@ export function ChatWindow({
       )}
 
       {/* Image Lightbox */}
-      {lightboxSrc && (
-        <div
-          onClick={() => setLightboxSrc(null)}
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-        >
-          <button
-            type="button"
+      <AnimatePresence>
+        {lightboxSrc && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
             onClick={() => setLightboxSrc(null)}
-            aria-label="Close image"
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+            className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
           >
-            <X className="w-6 h-6" />
-          </button>
-          <img
-            src={lightboxSrc}
-            alt="Full view"
-            className="max-w-full max-h-[90vh] rounded-xl object-contain"
-          />
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setLightboxSrc(null)}
+              aria-label="Close image"
+              className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <motion.img
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              src={lightboxSrc}
+              alt="Full view"
+              className="max-w-full max-h-[90vh] rounded-2xl object-contain shadow-2xl"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Instant Camera OR Gallery Photo/Video Preview (supports View Once) */}
       {(showCameraModal || previewMedia) && (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { Camera, Check, X, AtSign, Trash2, Lock, Eye, EyeOff, LogOut, LogIn, UserPlus } from 'lucide-react';
 import { PRESET_AVATARS, AVATAR_COLORS, getInitials } from '../utils/format';
 import { compressImageFile } from '../utils/media';
@@ -133,8 +134,18 @@ export function OnboardingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden max-h-[95vh] overflow-y-auto">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-md p-4"
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 18, scale: 0.95 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        className="w-full max-w-md rounded-3xl bg-white/95 dark:bg-[#202C33]/95 backdrop-blur-xl text-[#111B21] dark:text-[#E9EDEF] shadow-[0_24px_60px_rgba(0,0,0,0.3)] border border-white/20 dark:border-white/10 overflow-hidden max-h-[92dvh] overflow-y-auto"
+      >
         <div className="bg-[#008069] dark:bg-[#202C33] text-white px-6 py-5 flex items-center justify-between border-b border-black/10 dark:border-white/10">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
@@ -429,7 +440,7 @@ export function OnboardingModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

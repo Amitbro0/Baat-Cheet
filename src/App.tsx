@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import type {
   CallRecord,
   ChatMessage,
@@ -2398,11 +2399,20 @@ export default function App() {
         />
       )}
 
-      {toast && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 md:bottom-6 z-50 px-4 py-2.5 rounded-xl bg-[#111B21] dark:bg-[#2A3942] text-white text-xs sm:text-sm font-medium shadow-xl border border-white/10">
-          {toast}
-        </div>
-      )}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -20, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -16, scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 480, damping: 32 }}
+            className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#111B21]/90 dark:bg-[#2A3942]/92 backdrop-blur-xl text-white text-xs sm:text-sm font-medium shadow-[0_10px_30px_rgba(0,0,0,0.22)] border border-white/15 flex items-center gap-2 max-w-[calc(100vw-2rem)] truncate"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#25D366] shrink-0" />
+            <span className="truncate">{toast}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
