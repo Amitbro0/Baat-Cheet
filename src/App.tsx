@@ -541,6 +541,43 @@ export default function App() {
     }
   }, [activeConvId, messagesByConv, currentUser, sendWs]);
 
+  const applyAuthReadyPayload = useCallback(
+    (payload: Record<string, unknown>) => {
+      const user = payload.user as UserProfile;
+      const sessionToken =
+        typeof payload.sessionToken === 'string' ? payload.sessionToken : undefined;
+      const allUsers = (payload.users as UserProfile[]) || [];
+      const convs = (payload.conversations as Conversation[]) || [];
+      const msgsMap = (payload.messagesByConv as Record<string, ChatMessage[]>) || {};
+      const callHistory = (payload.calls as CallRecord[]) || [];
+      const activeStatuses = (payload.statuses as StatusPost[]) || [];
+
+      const uMap: Record<string, UserProfile> = {};
+      for (const u of allUsers) uMap[u.id] = u;
+
+      setAuthError(null);
+      setCurrentUser(user);
+      setUsersMap(uMap);
+      setConversations(convs);
+      setMessagesByConv(msgsMap);
+      setCalls(callHistory);
+      setStatuses(activeStatuses);
+      const nextSaved: SavedProfile = {
+        userId: user.id,
+        sessionToken,
+        mode: 'reconnect',
+        name: user.name,
+        handle: user.handle,
+        about: user.about,
+        avatarUrl: user.avatarUrl,
+        avatarColor: user.avatarColor,
+      };
+      saveStoredProfile(nextSaved, initialParams.isNewSession);
+      return nextSaved;
+    },
+    [initialParams.isNewSession]
+  );
+
   useEffect(() => {
     if (!savedProfile) return;
     let unmounted = false;
@@ -572,35 +609,7 @@ export default function App() {
         const { event: evt, payload } = data;
 
         if (evt === 'auth:ready') {
-          const user = payload.user as UserProfile;
-          const sessionToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : undefined;
-          const allUsers = (payload.users as UserProfile[]) || [];
-          const convs = (payload.conversations as Conversation[]) || [];
-          const msgsMap = (payload.messagesByConv as Record<string, ChatMessage[]>) || {};
-          const callHistory = (payload.calls as CallRecord[]) || [];
-          const activeStatuses = (payload.statuses as StatusPost[]) || [];
-
-          const uMap: Record<string, UserProfile> = {};
-          for (const u of allUsers) uMap[u.id] = u;
-
-          setAuthError(null);
-          setCurrentUser(user);
-          setUsersMap(uMap);
-          setConversations(convs);
-          setMessagesByConv(msgsMap);
-          setCalls(callHistory);
-          setStatuses(activeStatuses);
-          const nextSaved: SavedProfile = {
-            userId: user.id,
-            sessionToken,
-            mode: 'reconnect',
-            name: user.name,
-            handle: user.handle,
-            about: user.about,
-            avatarUrl: user.avatarUrl,
-            avatarColor: user.avatarColor,
-          };
-          saveStoredProfile(nextSaved, initialParams.isNewSession);
+          applyAuthReadyPayload(payload);
 
           if (!handledConnectRef.current) {
             handledConnectRef.current = true;
@@ -1105,6 +1114,7 @@ export default function App() {
   }, [
     savedProfile,
     initialParams,
+    applyAuthReadyPayload,
     cleanupCall,
     createPeerConnection,
     flushPendingCandidates,
@@ -1113,7 +1123,7 @@ export default function App() {
   ]);
 
   // === Actions ===
-  const handleOnboardingSubmit = (data: OnboardingSubmitData) => {
+  const handleOnboardingSubmit = async (data: OnboardingSubmitData) => {
     if (currentUser && data.mode === 'edit') {
       setProfileError(null);
       sendWs('profile:update', {
@@ -1139,7 +1149,29 @@ export default function App() {
     };
     setOnboardingDraft(profile);
     setAuthError(null);
-    setSavedProfile(profile);
+
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile),
+      });
+      if (res.status === 404) {
+        // Fallback to WebSocket auth when running against local server.ts
+        setSavedProfile(profile);
+        return;
+      }
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok || !json.ok) {
+        clearStoredProfile(initialParams.isNewSession);
+        setAuthError(String(json.message || 'Could not authenticate. Please try again.'));
+        return;
+      }
+      const nextSaved = applyAuthReadyPayload(json);
+      setSavedProfile(nextSaved);
+    } catch {
+      setAuthError('Network error. Please check your connection and try again.');
+    }
   };
 
   const handleLogout = () => {
