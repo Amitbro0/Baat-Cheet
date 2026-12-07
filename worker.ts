@@ -457,7 +457,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           !(m.deletedFor || []).includes(userId) &&
           (!m.expiresAt || m.expiresAt > now)
       );
-      result[conv.id] = visible.slice(-40);
+      result[conv.id] = visible.slice(-20);
     }
     return result;
   }
@@ -972,6 +972,33 @@ export class BaatCheetHub extends DurableObject<Env> {
       });
     }
 
+    if (url.pathname === '/api/sync' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        userId?: string;
+        sessionToken?: string;
+      };
+      const uid = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const tok = typeof body.sessionToken === 'string' ? body.sessionToken : '';
+      const user = uid ? this.store.users[uid] : undefined;
+      if (!user || user.suspended) {
+        return Response.json({ ok: false }, { status: 401 });
+      }
+      const expected = this.sessionTokens[uid];
+      if (expected && tok !== expected) {
+        return Response.json({ ok: false }, { status: 401 });
+      }
+      return Response.json({
+        ok: true,
+        user,
+        devices: this.getDevicesForUser(uid),
+        users: this.getVisibleUsersFor(uid),
+        conversations: this.getUserConversations(uid),
+        messagesByConv: this.getMessagesForUser(uid),
+        calls: this.getCallsForUser(uid),
+        statuses: this.getActiveStatuses(),
+      });
+    }
+
     if (url.pathname === '/api/admin/login' && request.method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { password?: string };
       const adminKey = this.env.ADMIN_KEY?.trim();
@@ -1217,6 +1244,10 @@ export class BaatCheetHub extends DurableObject<Env> {
     }
 
     const { event, payload = {} } = parsed;
+    if (event === 'ping') {
+      ws.send('{"event":"pong"}');
+      return;
+    }
     let currentUserId = this.getWsUserId(ws);
 
     if (event === 'auth:register') {

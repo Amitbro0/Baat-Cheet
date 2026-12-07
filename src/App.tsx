@@ -658,6 +658,47 @@ export default function App() {
     let unmounted = false;
     let retryDelay = 400;
     let connectTimeout: number | null = null;
+    let pingTimer: number | null = null;
+    let wsSynced = false;
+
+    if (savedProfile.mode === 'reconnect' && savedProfile.userId && savedProfile.sessionToken) {
+      fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: savedProfile.userId,
+          sessionToken: savedProfile.sessionToken,
+        }),
+      })
+        .then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null))
+        .then((payload: Record<string, unknown> | null) => {
+          if (unmounted || wsSynced || !payload || !payload.ok) return;
+          const user = payload.user as UserProfile;
+          const allUsers = (payload.users as UserProfile[]) || [];
+          const convs = (payload.conversations as Conversation[]) || [];
+          const msgsMap = (payload.messagesByConv as Record<string, ChatMessage[]>) || {};
+          const callHistory = (payload.calls as CallRecord[]) || [];
+          const activeStatuses = (payload.statuses as StatusPost[]) || [];
+          const uMap: Record<string, UserProfile> = {};
+          for (const u of allUsers) uMap[u.id] = u;
+          setCurrentUser(user);
+          setUsersMap(uMap);
+          setConversations(convs);
+          setMessagesByConv(msgsMap);
+          setCalls(callHistory);
+          setStatuses(activeStatuses);
+          setDevices((payload.devices as DeviceSession[]) || []);
+          saveCachedSnapshot(initialParams.isNewSession, {
+            user,
+            usersMap: uMap,
+            conversations: convs,
+            messagesByConv: msgsMap,
+            calls: callHistory,
+            statuses: activeStatuses,
+          });
+        })
+        .catch(() => {});
+    }
 
     function connect() {
       if (unmounted) return;
@@ -683,6 +724,16 @@ export default function App() {
           connectTimeout = null;
         }
         retryDelay = 400;
+        if (pingTimer !== null) clearInterval(pingTimer);
+        pingTimer = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            try {
+              ws.send('{"event":"ping"}');
+            } catch {
+              // Ignore
+            }
+          }
+        }, 25000);
         ws.send(
           JSON.stringify({
             event: 'auth:register',
@@ -703,8 +754,10 @@ export default function App() {
           return;
         }
         const { event: evt, payload } = data;
+        if (evt === 'pong') return;
 
         if (evt === 'auth:ready') {
+          wsSynced = true;
           const user = payload.user as UserProfile;
           const sessionToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : undefined;
           const allUsers = (payload.users as UserProfile[]) || [];
@@ -1274,6 +1327,10 @@ export default function App() {
           clearTimeout(connectTimeout);
           connectTimeout = null;
         }
+        if (pingTimer !== null) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
         if (unmounted || ev.code === 4001) return;
         setWsStatus('reconnecting');
         const delay = retryDelay;
@@ -1282,11 +1339,28 @@ export default function App() {
       };
     }
 
+    const handleResumeReconnect = () => {
+      if (unmounted) return;
+      if (document.visibilityState === 'hidden') return;
+      const cur = wsRef.current;
+      if (!cur || (cur.readyState !== WebSocket.OPEN && cur.readyState !== WebSocket.CONNECTING)) {
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        retryDelay = 400;
+        connect();
+      }
+    };
+
+    window.addEventListener('online', handleResumeReconnect);
+    document.addEventListener('visibilitychange', handleResumeReconnect);
+
     connect();
 
     return () => {
       unmounted = true;
+      window.removeEventListener('online', handleResumeReconnect);
+      document.removeEventListener('visibilitychange', handleResumeReconnect);
       if (connectTimeout !== null) clearTimeout(connectTimeout);
+      if (pingTimer !== null) clearInterval(pingTimer);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
     };
