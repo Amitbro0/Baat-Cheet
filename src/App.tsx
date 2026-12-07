@@ -279,6 +279,14 @@ export default function App() {
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   );
   const [pushDismissed, setPushDismissed] = useState(false);
+  const [showPermissionsSetup, setShowPermissionsSetup] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('baatcheet_permissions_v1') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [requestingPermissions, setRequestingPermissions] = useState(false);
   const pendingUrlCallActionRef = useRef<{ callId: string; action: string } | null>(
     initialParams.incomingCall && initialParams.callAction
       ? { callId: initialParams.incomingCall, action: initialParams.callAction }
@@ -1585,6 +1593,36 @@ export default function App() {
     }
   }, [vapidPublicKey, subscribePushDevice, showToast]);
 
+  const handleGrantAllPermissions = useCallback(async () => {
+    setRequestingPermissions(true);
+    try {
+      await handleEnablePushNotifications();
+      if (navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          try {
+            const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioOnly.getTracks().forEach((t) => t.stop());
+          } catch {
+            // Ignore if mic/cam denied or unavailable
+          }
+        }
+      }
+      try {
+        localStorage.setItem('baatcheet_permissions_v1', '1');
+      } catch {
+        // Ignore
+      }
+      setShowPermissionsSetup(false);
+      setPushDismissed(true);
+      showToast('All set! Ready for calls, voice notes & Bell alerts.');
+    } finally {
+      setRequestingPermissions(false);
+    }
+  }, [handleEnablePushNotifications, showToast]);
+
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
@@ -2437,7 +2475,43 @@ export default function App() {
           <span>{wsStatus === 'reconnecting' ? 'Reconnecting...' : 'Syncing...'}</span>
         </div>
       )}
-      {notifPermission === 'default' && !pushDismissed && (
+      {showPermissionsSetup && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-4 sm:p-5 animate-slide-up">
+            <div className="flex items-center gap-2.5 mb-2">
+              <div className="w-9 h-9 rounded-full bg-[#00A884]/15 text-[#00A884] flex items-center justify-center text-lg shrink-0">
+                🔔
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  Quick Setup — Ready to Chat &amp; Call
+                </h3>
+                <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                  One-tap setup for smooth calls &amp; alerts
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed mb-3.5">
+              Allow Notifications, Microphone &amp; Camera once so voice/video calls, voice notes, and offline Bell alerts work instantly.
+            </p>
+
+            <button
+              type="button"
+              disabled={requestingPermissions}
+              onClick={() => void handleGrantAllPermissions()}
+              className="w-full py-2.5 rounded-xl bg-[#00A884] hover:bg-[#029070] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
+            >
+              {requestingPermissions ? 'Setting up...' : 'Continue & Allow'}
+            </button>
+
+            <p className="mt-2.5 text-[9.5px] leading-tight text-center text-[#667781] dark:text-[#8696A0]">
+              By tapping Continue, you agree to BaatCheet&apos;s Terms &amp; Conditions: permissions are used solely for real-time messaging, voice/video calls, media sharing, and push ring alerts.
+            </p>
+          </div>
+        </div>
+      )}
+      {!showPermissionsSetup && notifPermission === 'default' && !pushDismissed && (
         <div className="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] px-3.5 py-2 rounded-2xl bg-[#111B21]/95 dark:bg-[#202C33]/95 text-white text-xs shadow-xl border border-white/10 flex items-center gap-2.5 animate-slide-up">
           <span>🔔</span>
           <span className="truncate">Enable alerts for offline calls &amp; Bell ring</span>
