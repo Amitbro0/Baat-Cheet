@@ -1796,7 +1796,7 @@ export function ChatWindow({
                 }}
               />
             ) : (
-              <div className="flex items-end gap-2">
+              <div className="flex items-end gap-1.5 sm:gap-2 w-full min-w-0">
                 <div className="flex items-center gap-0.5 shrink-0 pb-0.5">
                   <button
                     type="button"
@@ -1805,7 +1805,7 @@ export function ChatWindow({
                       setShowEmoji((v) => !v);
                     }}
                     aria-label="Insert emoji"
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
                       showEmoji
                         ? 'text-[#00A884] bg-[#00A884]/10'
                         : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
@@ -1821,7 +1821,7 @@ export function ChatWindow({
                     }}
                     aria-label="Attach media, poll, location or document"
                     title="Attach"
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
                       showAttachMenu
                         ? 'text-[#00A884] bg-[#00A884]/10'
                         : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
@@ -1851,11 +1851,11 @@ export function ChatWindow({
                   />
                 </div>
 
-                <div className="flex-1 bg-white dark:bg-[#2A3942] rounded-2xl pl-4 pr-2 py-1.5 border border-black/5 dark:border-white/5 flex flex-col">
+                <div className="flex-1 min-w-0 bg-white dark:bg-[#2A3942] rounded-2xl pl-3 sm:pl-4 pr-1.5 sm:pr-2 py-1.5 border border-black/5 dark:border-white/5 flex flex-col">
                   {sendMode !== 'normal' && !editingMsg && (
                     <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-black/5 dark:border-white/5 text-[11px] font-semibold">
                       <span
-                        className={`flex items-center gap-1 ${
+                        className={`flex items-center gap-1 truncate ${
                           sendMode === 'scratch'
                             ? 'text-[#008069] dark:text-[#25D366]'
                             : 'text-[#7C3AED] dark:text-[#C4B5FD]'
@@ -1863,26 +1863,26 @@ export function ChatWindow({
                       >
                         {sendMode === 'scratch' ? (
                           <>
-                            <Sparkles className="w-3.5 h-3.5" />
-                            <span>Secret Scratch Note Mode</span>
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Secret Scratch Note</span>
                           </>
                         ) : (
                           <>
-                            <EyeOff className="w-3.5 h-3.5" />
-                            <span>Whisper Mode (Silent · 30s vanish)</span>
+                            <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Whisper (30s silent)</span>
                           </>
                         )}
                       </span>
                       <button
                         type="button"
                         onClick={() => setSendMode('normal')}
-                        className="text-[10px] text-[#667781] hover:text-[#111B21] dark:hover:text-white px-1.5"
+                        className="text-[10px] text-[#667781] hover:text-[#111B21] dark:hover:text-white px-1.5 shrink-0"
                       >
                         Cancel
                       </button>
                     </div>
                   )}
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
                     <textarea
                       ref={inputRef}
                       rows={1}
@@ -1897,21 +1897,21 @@ export function ChatWindow({
                         editingMsg
                           ? 'Edit your message...'
                           : sendMode === 'scratch'
-                          ? 'Write a Secret Scratch Note...'
+                          ? 'Secret Scratch Note...'
                           : sendMode === 'whisper'
-                          ? 'Whisper silently (vanishes in 30s)...'
+                          ? 'Whisper silently...'
                           : 'Type a message'
                       }
-                      className="flex-1 resize-none bg-transparent text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none max-h-[120px] leading-5 py-1"
+                      className="flex-1 min-w-0 w-full resize-none bg-transparent text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none max-h-[120px] leading-5 py-1"
                     />
                     {!editingMsg && (
-                      <>
+                      <div className="flex items-center shrink-0">
                         <button
                           type="button"
                           onClick={() => setSendMode((m) => (m === 'scratch' ? 'normal' : 'scratch'))}
                           aria-label="Secret Scratch Note"
                           title="Send Secret Scratch Note"
-                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                             sendMode === 'scratch'
                               ? 'bg-[#00A884]/20 text-[#008069] dark:text-[#25D366]'
                               : 'hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1]'
@@ -1924,7 +1924,7 @@ export function ChatWindow({
                           onClick={() => setSendMode((m) => (m === 'whisper' ? 'normal' : 'whisper'))}
                           aria-label="Whisper Mode"
                           title="Whisper Mode (Silent + 30s auto-vanish)"
-                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                             sendMode === 'whisper'
                               ? 'bg-[#7C3AED]/20 text-[#7C3AED] dark:text-[#C4B5FD]'
                               : 'hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1]'
@@ -1941,11 +1941,11 @@ export function ChatWindow({
                           }}
                           aria-label="Instant camera photo or video"
                           title="Instant Camera (Photo / Video / View Once)"
-                          className="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1] hover:text-[#00A884] flex items-center justify-center shrink-0 transition-colors"
+                          className="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1] hover:text-[#00A884] flex items-center justify-center shrink-0 transition-colors"
                         >
                           <Camera className="w-4 h-4" />
                         </button>
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>
