@@ -1541,12 +1541,40 @@ export class BaatCheetHub extends DurableObject<Env> {
         deviceName: result.deviceName,
       } satisfies WsAttachment);
 
-      ws.send(
-        JSON.stringify({
-          event: 'auth:ready',
-          payload: result.readyPayload,
-        })
-      );
+      const readyJson = JSON.stringify({
+        event: 'auth:ready',
+        payload: result.readyPayload,
+      });
+
+      // Cloudflare Workers WebSocket frames have a 1 MiB limit; if a heavy account exceeds 750 KB,
+      // send a lightweight auth:ready immediately and let the client hydrate full media via HTTP /api/sync.
+      if (readyJson.length <= 750_000) {
+        try {
+          ws.send(readyJson);
+        } catch {
+          ws.send(
+            JSON.stringify({
+              event: 'auth:ready',
+              payload: {
+                ...result.readyPayload,
+                messagesByConv: {},
+                needsHttpSync: true,
+              },
+            })
+          );
+        }
+      } else {
+        ws.send(
+          JSON.stringify({
+            event: 'auth:ready',
+            payload: {
+              ...result.readyPayload,
+              messagesByConv: {},
+              needsHttpSync: true,
+            },
+          })
+        );
+      }
 
       this.sendToUser(result.user.id, 'devices:updated', {
         devices: this.getDevicesForUser(result.user.id),

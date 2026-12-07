@@ -820,7 +820,9 @@ export default function App() {
           setCurrentUser(user);
           setUsersMap(uMap);
           setConversations(convs);
-          setMessagesByConv(msgsMap);
+          if (!payload.needsHttpSync) {
+            setMessagesByConv(msgsMap);
+          }
           setCalls(callHistory);
           setStatuses(activeStatuses);
           setDevices((payload.devices as DeviceSession[]) || []);
@@ -888,6 +890,33 @@ export default function App() {
           };
           liveAuthProfile = nextSaved;
           saveStoredProfile(nextSaved, initialParams.isNewSession);
+
+          if (payload.needsHttpSync && sessionToken) {
+            fetch('/api/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                userId: user.id,
+                sessionToken,
+                deviceId: currentDeviceId,
+              }),
+            })
+              .then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null))
+              .then((syncData) => {
+                if (unmounted || !syncData || !syncData.ok) return;
+                const fullMsgs = (syncData.messagesByConv as Record<string, ChatMessage[]>) || {};
+                setMessagesByConv(fullMsgs);
+                saveCachedSnapshot(initialParams.isNewSession, {
+                  user,
+                  usersMap: uMap,
+                  conversations: convs,
+                  messagesByConv: fullMsgs,
+                  calls: callHistory,
+                  statuses: activeStatuses,
+                });
+              })
+              .catch(() => {});
+          }
 
           if (!handledConnectRef.current) {
             handledConnectRef.current = true;
@@ -961,6 +990,8 @@ export default function App() {
               {
                 userId: user.id,
                 sessionToken: existingStored?.sessionToken,
+                deviceId: existingStored?.deviceId || currentDeviceId,
+                deviceName: existingStored?.deviceName || currentDeviceName,
                 mode: 'reconnect',
                 name: user.name,
                 handle: user.handle,
