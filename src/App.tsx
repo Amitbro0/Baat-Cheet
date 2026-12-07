@@ -660,6 +660,7 @@ export default function App() {
     let connectTimeout: number | null = null;
     let pingTimer: number | null = null;
     let wsSynced = false;
+    let liveAuthProfile: SavedProfile = savedProfile;
 
     if (savedProfile.mode === 'reconnect' && savedProfile.userId && savedProfile.sessionToken) {
       fetch('/api/sync', {
@@ -668,6 +669,7 @@ export default function App() {
         body: JSON.stringify({
           userId: savedProfile.userId,
           sessionToken: savedProfile.sessionToken,
+          deviceId: savedProfile.deviceId || currentDeviceId,
         }),
       })
         .then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null))
@@ -738,9 +740,9 @@ export default function App() {
           JSON.stringify({
             event: 'auth:register',
             payload: {
-              ...savedProfile,
-              deviceId: savedProfile?.deviceId || currentDeviceId,
-              deviceName: savedProfile?.deviceName || currentDeviceName,
+              ...liveAuthProfile,
+              deviceId: liveAuthProfile?.deviceId || currentDeviceId,
+              deviceName: liveAuthProfile?.deviceName || currentDeviceName,
             },
           })
         );
@@ -799,6 +801,7 @@ export default function App() {
             avatarUrl: user.avatarUrl,
             avatarColor: user.avatarColor,
           };
+          liveAuthProfile = nextSaved;
           saveStoredProfile(nextSaved, initialParams.isNewSession);
 
           if (!handledConnectRef.current) {
@@ -1413,6 +1416,13 @@ export default function App() {
     clearCachedSnapshot();
     cleanupCall();
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify({ event: 'auth:logout', payload: {} }));
+      } catch {
+        // Ignore
+      }
+    }
     wsRef.current?.close();
     wsRef.current = null;
     handledConnectRef.current = false;
