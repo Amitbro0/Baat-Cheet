@@ -118,6 +118,7 @@ interface ChatWindowProps {
   onRemoveGroupMember: (memberId: string) => void;
   onToggleBlockPeer: (peerId: string) => void;
   onStartCall: (callType: 'audio' | 'video') => void;
+  onRingBell: (targetUserId?: string) => void;
   onOpenSelfCheck: () => void;
   onCopyInviteLink: () => void;
   onOpenSecondTab: () => void;
@@ -185,6 +186,7 @@ export function ChatWindow({
   onRemoveGroupMember,
   onToggleBlockPeer,
   onStartCall,
+  onRingBell,
   onScratchMessage,
   onOpenSelfCheck,
   onCopyInviteLink,
@@ -658,6 +660,22 @@ export function ChatWindow({
             <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               {conversation.type !== 'self' && (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => onRingBell(peerUser?.id)}
+                    aria-label="Ring Bell to bring online"
+                    title={peerUser && !peerUser.online ? `Ring ${peerUser.name} to come online` : 'Send Bell alert'}
+                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors relative ${
+                      peerUser && !peerUser.online
+                        ? 'bg-amber-400/20 text-amber-200 hover:bg-amber-400/30 hover:text-white'
+                        : 'hover:bg-white/15 text-white/90 hover:text-white'
+                    }`}
+                  >
+                    <Bell className="w-5 h-5" />
+                    {peerUser && !peerUser.online && (
+                      <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-300 animate-ping" />
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => onStartCall('video')}
@@ -2068,7 +2086,15 @@ export function ChatWindow({
                   </div>
 
                   {conversation.type !== 'self' && (
-                    <div className="flex items-center gap-3 pt-1">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onRingBell(peerUser?.id)}
+                        className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Bell className="w-4 h-4" />
+                        <span>Ring Bell</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => onStartCall('audio')}

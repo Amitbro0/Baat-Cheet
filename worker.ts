@@ -42,6 +42,59 @@ interface WsAttachment {
   deviceName?: string;
 }
 
+interface PushSubRecord {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  updatedAt: number;
+}
+
+interface VapidKeyPairStore {
+  publicKeyB64: string;
+  privateJwk: JsonWebKey;
+}
+
+function toB64Url(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromB64Url(str: string): Uint8Array<ArrayBuffer> {
+  const pad = '='.repeat((4 - (str.length % 4)) % 4);
+  const b64 = (str + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64);
+  const out = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function concatBytes(...arrays: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const total = arrays.reduce((acc, a) => acc + a.length, 0);
+  const out = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const a of arrays) {
+    out.set(a, offset);
+    offset += a.length;
+  }
+  return out;
+}
+
+async function hkdfDerive(
+  salt: Uint8Array<ArrayBuffer>,
+  ikm: Uint8Array<ArrayBuffer>,
+  info: Uint8Array<ArrayBuffer>,
+  length: number
+): Promise<Uint8Array<ArrayBuffer>> {
+  const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt, info },
+    key,
+    length * 8
+  );
+  return new Uint8Array(bits);
+}
+
 const AVATAR_COLORS = [
   '#00A884',
   '#027EB5',
@@ -103,6 +156,9 @@ export class BaatCheetHub extends DurableObject<Env> {
   private sessionTokens: Record<string, string> = {};
   private deviceTokens: Record<string, Record<string, string>> = {};
   private deviceSessions: Record<string, DeviceSession[]> = {};
+  private pushSubscriptions: Record<string, Record<string, PushSubRecord>> = {};
+  private vapidKeys: VapidKeyPairStore | null = null;
+  private lastNudgeAt = new Map<string, number>();
   private adminTokens: Record<string, number> = {};
   private adminSettings: AdminSettings = {
     autoDiscoverable: true,
@@ -161,6 +217,8 @@ export class BaatCheetHub extends DurableObject<Env> {
     this.sessionTokens = loadKey<Record<string, string>>('sessionTokens', {});
     this.deviceTokens = loadKey<Record<string, Record<string, string>>>('deviceTokens', {});
     this.deviceSessions = loadKey<Record<string, DeviceSession[]>>('deviceSessions', {});
+    this.pushSubscriptions = loadKey<Record<string, Record<string, PushSubRecord>>>('pushSubscriptions', {});
+    this.vapidKeys = loadKey<VapidKeyPairStore | null>('vapidKeys', null);
     this.adminTokens = loadKey<Record<string, number>>('adminTokens', {});
     this.adminSettings = loadKey<AdminSettings>('adminSettings', {
       autoDiscoverable: true,
@@ -227,6 +285,186 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   private saveDeviceSessions() {
     this.saveKey('deviceSessions', this.deviceSessions);
+  }
+
+  private savePushSubscriptions() {
+    this.saveKey('pushSubscriptions', this.pushSubscriptions);
+  }
+
+  private async getOrCreateVapidKeys(): Promise<VapidKeyPairStore> {
+    if (this.vapidKeys) return this.vapidKeys;
+    const kp = (await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    )) as CryptoKeyPair;
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const privateJwk = (await crypto.subtle.exportKey('jwk', kp.privateKey)) as JsonWebKey;
+    this.vapidKeys = {
+      publicKeyB64: toB64Url(rawPub),
+      privateJwk,
+    };
+    this.saveKey('vapidKeys', this.vapidKeys);
+    return this.vapidKeys;
+  }
+
+  private async sendEncryptedWebPush(
+    sub: PushSubRecord,
+    payload: Record<string, unknown>
+  ): Promise<'ok' | 'gone' | 'error'> {
+    try {
+      const vapid = await this.getOrCreateVapidKeys();
+      const endpointUrl = new URL(sub.endpoint);
+      const aud = endpointUrl.origin;
+      const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+      const enc = new TextEncoder();
+      const jwtHeader = toB64Url(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+      const jwtBody = toB64Url(
+        enc.encode(
+          JSON.stringify({
+            aud,
+            exp,
+            sub: 'mailto:push@baat-cheet.proedithouse.workers.dev',
+          })
+        )
+      );
+      const signingInput = `${jwtHeader}.${jwtBody}`;
+      const signingKey = await crypto.subtle.importKey(
+        'jwk',
+        vapid.privateJwk,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['sign']
+      );
+      const sig = new Uint8Array(
+        await crypto.subtle.sign(
+          { name: 'ECDSA', hash: 'SHA-256' },
+          signingKey,
+          enc.encode(signingInput)
+        )
+      );
+      const jwt = `${signingInput}.${toB64Url(sig)}`;
+
+      // RFC 8291 aes128gcm encryption
+      const uaPublic = fromB64Url(sub.p256dh);
+      const authSecret = fromB64Url(sub.auth);
+      const asKeys = (await crypto.subtle.generateKey(
+        { name: 'ECDH', namedCurve: 'P-256' },
+        true,
+        ['deriveBits']
+      )) as CryptoKeyPair;
+      const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', asKeys.publicKey));
+      const uaKey = await crypto.subtle.importKey(
+        'raw',
+        uaPublic,
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        []
+      );
+      const sharedSecret = new Uint8Array(
+        await crypto.subtle.deriveBits(
+          { name: 'ECDH', public: uaKey },
+          asKeys.privateKey,
+          256
+        )
+      );
+      const ikm = await hkdfDerive(
+        authSecret,
+        sharedSecret,
+        concatBytes(enc.encode('WebPush: info\0'), uaPublic, asPublic),
+        32
+      );
+      const salt = crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
+      const cek = await hkdfDerive(salt, ikm, concatBytes(enc.encode('Content-Encoding: aes128gcm\0')), 16);
+      const nonce = await hkdfDerive(salt, ikm, concatBytes(enc.encode('Content-Encoding: nonce\0')), 12);
+
+      const plaintext = enc.encode(JSON.stringify(payload));
+      const padded = new Uint8Array(new ArrayBuffer(plaintext.length + 1));
+      padded.set(plaintext);
+      padded[plaintext.length] = 2;
+
+      const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['encrypt']);
+      const ciphertext = new Uint8Array(
+        await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, padded)
+      );
+      const header = new Uint8Array(21 + asPublic.length);
+      header.set(salt, 0);
+      // rs = 4096 big-endian
+      header[16] = 0;
+      header[17] = 0;
+      header[18] = 16;
+      header[19] = 0;
+      header[20] = asPublic.length;
+      header.set(asPublic, 21);
+
+      const body = concatBytes(header, ciphertext);
+      const res = await fetch(sub.endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `vapid t=${jwt}, k=${vapid.publicKeyB64}`,
+          'Content-Encoding': 'aes128gcm',
+          'Content-Type': 'application/octet-stream',
+          TTL: '60',
+          Urgency: 'high',
+        },
+        body,
+      });
+      if (res.status === 404 || res.status === 410) return 'gone';
+      return res.ok ? 'ok' : 'error';
+    } catch {
+      return 'error';
+    }
+  }
+
+  private async sendPushToUser(userId: string, payload: Record<string, unknown>): Promise<number> {
+    const subs = this.pushSubscriptions[userId];
+    if (!subs) return 0;
+    const entries = Object.entries(subs);
+    if (entries.length === 0) return 0;
+    let sent = 0;
+    let changed = false;
+    await Promise.all(
+      entries.map(async ([devId, sub]) => {
+        const status = await this.sendEncryptedWebPush(sub, payload);
+        if (status === 'ok') sent += 1;
+        if (status === 'gone') {
+          delete this.pushSubscriptions[userId][devId];
+          changed = true;
+        }
+      })
+    );
+    if (changed) this.savePushSubscriptions();
+    return sent;
+  }
+
+  private hasPushSubscriptions(userId: string): boolean {
+    const subs = this.pushSubscriptions[userId];
+    return Boolean(subs && Object.keys(subs).length > 0);
+  }
+
+  private getPendingIncomingCallsFor(userId: string) {
+    const now = Date.now();
+    const out: Array<{ call: CallRecord; fromUser: UserProfile; conversation: Conversation }> = [];
+    let changed = false;
+    for (const [callId, call] of this.activeCalls.entries()) {
+      if (call.status !== 'ringing') continue;
+      if (now - call.startedAt > 60000) {
+        call.status = 'missed';
+        call.endedAt = now;
+        this.activeCalls.delete(callId);
+        this.appendCallLogMessage(call);
+        changed = true;
+        continue;
+      }
+      if (!call.calleeIds.includes(userId)) continue;
+      const fromUser = this.store.users[call.callerId];
+      const conversation = this.store.conversations[call.conversationId];
+      if (fromUser && conversation) {
+        out.push({ call, fromUser, conversation });
+      }
+    }
+    if (changed) this.saveActiveCalls();
+    return out;
   }
 
   private isValidSessionToken(userId: string, token: string, deviceId?: string): boolean {
@@ -576,6 +814,12 @@ export class BaatCheetHub extends DurableObject<Env> {
         readyPayload: {
           user: UserProfile;
           sessionToken: string;
+          vapidPublicKey: string;
+          pendingIncomingCalls: Array<{
+            call: CallRecord;
+            fromUser: UserProfile;
+            conversation: Conversation;
+          }>;
           devices: DeviceSession[];
           users: UserProfile[];
           conversations: Conversation[];
@@ -889,6 +1133,7 @@ export class BaatCheetHub extends DurableObject<Env> {
       this.saveUsers();
       if (convsChanged) this.saveConversations();
 
+      const vapid = await this.getOrCreateVapidKeys();
       return {
         ok: true,
         user,
@@ -898,6 +1143,8 @@ export class BaatCheetHub extends DurableObject<Env> {
         readyPayload: {
           user,
           sessionToken,
+          vapidPublicKey: vapid.publicKeyB64,
+          pendingIncomingCalls: this.getPendingIncomingCallsFor(user.id),
           devices: this.getDevicesForUser(user.id),
           users: this.getVisibleUsersFor(user.id),
           conversations: this.getUserConversations(user.id),
@@ -946,9 +1193,12 @@ export class BaatCheetHub extends DurableObject<Env> {
       if (hasAnyToken && !this.isValidSessionToken(uid, tok, devId)) {
         return Response.json({ ok: false }, { status: 401 });
       }
+      const vapid = await this.getOrCreateVapidKeys();
       return Response.json({
         ok: true,
         user,
+        vapidPublicKey: vapid.publicKeyB64,
+        pendingIncomingCalls: this.getPendingIncomingCallsFor(uid),
         devices: this.getDevicesForUser(uid),
         users: this.getVisibleUsersFor(uid),
         conversations: this.getUserConversations(uid),
@@ -956,6 +1206,63 @@ export class BaatCheetHub extends DurableObject<Env> {
         calls: this.getCallsForUser(uid),
         statuses: this.getActiveStatuses(),
       });
+    }
+
+    if (url.pathname === '/api/push/vapid-public-key' && request.method === 'GET') {
+      const vapid = await this.getOrCreateVapidKeys();
+      return Response.json({ ok: true, publicKey: vapid.publicKeyB64 });
+    }
+
+    if (url.pathname === '/api/push/subscribe' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        userId?: string;
+        sessionToken?: string;
+        deviceId?: string;
+        subscription?: {
+          endpoint?: string;
+          keys?: { p256dh?: string; auth?: string };
+        };
+      };
+      const uid = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const tok = typeof body.sessionToken === 'string' ? body.sessionToken : '';
+      const devId = typeof body.deviceId === 'string' && body.deviceId.trim() ? body.deviceId.trim() : 'default';
+      if (!uid || !this.store.users[uid] || !this.isValidSessionToken(uid, tok, devId)) {
+        return Response.json({ ok: false }, { status: 401 });
+      }
+      const endpoint = body.subscription?.endpoint;
+      const p256dh = body.subscription?.keys?.p256dh;
+      const auth = body.subscription?.keys?.auth;
+      if (!endpoint || !p256dh || !auth) {
+        return Response.json({ ok: false, error: 'Invalid push subscription' }, { status: 400 });
+      }
+      if (!this.pushSubscriptions[uid]) this.pushSubscriptions[uid] = {};
+      this.pushSubscriptions[uid][devId] = {
+        endpoint,
+        p256dh,
+        auth,
+        updatedAt: Date.now(),
+      };
+      this.savePushSubscriptions();
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/api/push/unsubscribe' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        userId?: string;
+        sessionToken?: string;
+        deviceId?: string;
+      };
+      const uid = typeof body.userId === 'string' ? body.userId.trim() : '';
+      const tok = typeof body.sessionToken === 'string' ? body.sessionToken : '';
+      const devId = typeof body.deviceId === 'string' && body.deviceId.trim() ? body.deviceId.trim() : 'default';
+      if (!uid || !this.isValidSessionToken(uid, tok, devId)) {
+        return Response.json({ ok: false }, { status: 401 });
+      }
+      if (this.pushSubscriptions[uid]) {
+        delete this.pushSubscriptions[uid][devId];
+        this.savePushSubscriptions();
+      }
+      return Response.json({ ok: true });
     }
 
     if (url.pathname === '/api/admin/login' && request.method === 'POST') {
@@ -1336,6 +1643,10 @@ export class BaatCheetHub extends DurableObject<Env> {
       if (devId && this.deviceTokens[currentUserId]) {
         delete this.deviceTokens[currentUserId][devId];
         this.saveDeviceTokens();
+      }
+      if (devId && this.pushSubscriptions[currentUserId]) {
+        delete this.pushSubscriptions[currentUserId][devId];
+        this.savePushSubscriptions();
       }
       ws.serializeAttachment({ userId: null } satisfies WsAttachment);
       const stillConnected = this.ctx
@@ -2104,6 +2415,93 @@ export class BaatCheetHub extends DurableObject<Env> {
       return;
     }
 
+    if (event === 'user:nudge') {
+      const conversationId = String(payload.conversationId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const requestedTarget = typeof payload.targetUserId === 'string' ? payload.targetUserId.trim() : '';
+      const targetIds = requestedTarget
+        ? conv.memberIds.filter((id) => id === requestedTarget && id !== currentUserId)
+        : conv.memberIds.filter((id) => id !== currentUserId);
+      if (targetIds.length === 0) return;
+
+      const targetId = targetIds[0];
+      if (conv.type === 'dm' && this.isBlockedBetween(currentUserId, targetId)) {
+        ws.send(
+          JSON.stringify({
+            event: 'user:nudge-sent',
+            payload: { ok: false, message: 'Cannot ring this contact.' },
+          })
+        );
+        return;
+      }
+
+      const rateKey = `${currentUserId}->${conversationId}`;
+      const now = Date.now();
+      const prevAt = this.lastNudgeAt.get(rateKey) || 0;
+      if (now - prevAt < 4000) {
+        ws.send(
+          JSON.stringify({
+            event: 'user:nudge-sent',
+            payload: { ok: false, message: 'Please wait a moment before ringing again.' },
+          })
+        );
+        return;
+      }
+      this.lastNudgeAt.set(rateKey, now);
+
+      let pushSentCount = 0;
+      let anyOnline = false;
+      const targetNames: string[] = [];
+
+      for (const tid of targetIds) {
+        const targetUser = this.store.users[tid];
+        if (!targetUser || targetUser.suspended) continue;
+        targetNames.push(targetUser.name);
+
+        if (this.isUserOnline(tid)) {
+          anyOnline = true;
+          this.sendToUser(tid, 'user:nudged', {
+            conversationId,
+            fromUser: me,
+            time: now,
+          });
+        }
+
+        const sent = await this.sendPushToUser(tid, {
+          type: 'nudge',
+          title: `🔔 ${me.name} is calling you online!`,
+          body: `${me.name} (${me.code}) wants to talk to you on BaatCheet. Tap to come online now.`,
+          senderId: me.id,
+          senderName: me.name,
+          senderCode: me.code,
+          conversationId,
+          time: now,
+        });
+        pushSentCount += sent;
+      }
+
+      this.logActivity(
+        'user:nudge',
+        `${me.name} (${me.code})`,
+        `Rang bell for ${targetNames.join(', ') || 'contact'} (online: ${anyOnline}, push: ${pushSentCount})`
+      );
+
+      ws.send(
+        JSON.stringify({
+          event: 'user:nudge-sent',
+          payload: {
+            ok: true,
+            targetName: targetNames.join(', ') || 'Contact',
+            pushSentCount,
+            isOnline: anyOnline,
+          },
+        })
+      );
+      return;
+    }
+
     if (event === 'call:initiate') {
       const callId = String(payload.callId || crypto.randomUUID());
       const conversationId = String(payload.conversationId || '');
@@ -2124,30 +2522,38 @@ export class BaatCheetHub extends DurableObject<Env> {
       }
 
       const onlineCallees = calleeIds.filter((id) => this.isUserOnline(id));
+      const offlinePushCallees = calleeIds.filter(
+        (id) => !this.isUserOnline(id) && this.hasPushSubscriptions(id)
+      );
+      const canReachAnyone = onlineCallees.length > 0 || offlinePushCallees.length > 0;
+
       const call: CallRecord = {
         id: callId,
         conversationId,
         callerId: currentUserId,
         calleeIds,
         callType,
-        status: onlineCallees.length > 0 ? 'ringing' : 'missed',
+        status: canReachAnyone ? 'ringing' : 'missed',
         startedAt: Date.now(),
       };
 
-      if (onlineCallees.length === 0) {
+      if (!canReachAnyone) {
         call.endedAt = Date.now();
         this.appendCallLogMessage(call);
         this.sendToUser(currentUserId, 'call:unavailable', {
           callId,
           conversationId,
-          reason: 'User is currently offline',
+          reason: 'User is offline (notifications not enabled on their device yet).',
         });
         return;
       }
 
       this.activeCalls.set(callId, call);
       this.saveActiveCalls();
-      this.sendToUser(currentUserId, 'call:ringing', { call });
+      this.sendToUser(currentUserId, 'call:ringing', {
+        call,
+        offlinePushSent: offlinePushCallees.length > 0,
+      });
       this.logActivity(
         'call:start',
         `${me.name} (${me.code})`,
@@ -2159,6 +2565,22 @@ export class BaatCheetHub extends DurableObject<Env> {
           call,
           fromUser: me,
           conversation: conv,
+        });
+      }
+
+      for (const targetId of calleeIds) {
+        if (!this.hasPushSubscriptions(targetId)) continue;
+        void this.sendPushToUser(targetId, {
+          type: 'call',
+          title: `📞 Incoming ${callType === 'video' ? 'Video' : 'Voice'} Call — ${me.name}`,
+          body: `${me.name} (${me.code}) is calling you on BaatCheet! Tap to Answer.`,
+          callId: call.id,
+          callType,
+          conversationId,
+          callerId: me.id,
+          callerName: me.name,
+          callerCode: me.code,
+          time: Date.now(),
         });
       }
       return;

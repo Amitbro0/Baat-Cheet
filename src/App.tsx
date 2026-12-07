@@ -28,11 +28,24 @@ import { RemoveContactModal } from './components/RemoveContactModal';
 import { AdminPanel } from './components/AdminPanel';
 import { AVATAR_COLORS } from './utils/format';
 import {
+  playBellAlert,
   playMessagePop,
   playOutgoingClick,
   startRingtone,
   stopRingtone,
 } from './utils/sounds';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 const ICE_SERVERS: RTCConfiguration = {
   iceCandidatePoolSize: 10,
@@ -111,6 +124,9 @@ function getInitialSearchParams() {
     isNewSession: params.get('newsession') === '1',
     connectCode: params.get('connect') || '',
     roomCode: params.get('room') || '',
+    openConv: params.get('openConv') || '',
+    incomingCall: params.get('incomingCall') || '',
+    callAction: params.get('callAction') || '',
   };
 }
 
@@ -258,6 +274,16 @@ export default function App() {
   );
   const [calls, setCalls] = useState<CallRecord[]>(() => initialCache?.calls || []);
   const [statuses, setStatuses] = useState<StatusPost[]>(() => initialCache?.statuses || []);
+  const [vapidPublicKey, setVapidPublicKey] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
+  const [pushDismissed, setPushDismissed] = useState(false);
+  const pendingUrlCallActionRef = useRef<{ callId: string; action: string } | null>(
+    initialParams.incomingCall && initialParams.callAction
+      ? { callId: initialParams.incomingCall, action: initialParams.callAction }
+      : null
+  );
   const [typingByConv, setTypingByConv] = useState<
     Record<string, Record<string, 'typing' | 'recording'>>
   >({});
@@ -690,6 +716,12 @@ export default function App() {
           setCalls(callHistory);
           setStatuses(activeStatuses);
           setDevices((payload.devices as DeviceSession[]) || []);
+          if (typeof payload.vapidPublicKey === 'string') {
+            setVapidPublicKey(payload.vapidPublicKey);
+          }
+          if (initialParams.openConv) {
+            setActiveConvId(initialParams.openConv);
+          }
           saveCachedSnapshot(initialParams.isNewSession, {
             user,
             usersMap: uMap,
@@ -781,6 +813,48 @@ export default function App() {
           setCalls(callHistory);
           setStatuses(activeStatuses);
           setDevices((payload.devices as DeviceSession[]) || []);
+          if (typeof payload.vapidPublicKey === 'string') {
+            setVapidPublicKey(payload.vapidPublicKey);
+          }
+          if (initialParams.openConv && !activeConvIdRef.current) {
+            setActiveConvId(initialParams.openConv);
+          }
+
+          const pendingCalls = (payload.pendingIncomingCalls as Array<{
+            call: CallRecord;
+            fromUser: UserProfile;
+            conversation: Conversation;
+          }>) || [];
+          if (pendingCalls.length > 0 && !callStateRef.current) {
+            const first = pendingCalls[0];
+            const peerIds = first.conversation.memberIds.filter((id) => id !== user.id);
+            const peerUsers = peerIds
+              .map((id) => (id === first.fromUser.id ? first.fromUser : uMap[id]))
+              .filter((u): u is UserProfile => Boolean(u));
+            setActiveConvId(first.conversation.id);
+            setSpeakerMode(first.call.callType === 'video' ? 'speaker' : 'normal');
+            setCallState({
+              status: 'incoming',
+              callId: first.call.id,
+              conversationId: first.conversation.id,
+              callType: first.call.callType,
+              peerUsers: peerUsers.length > 0 ? peerUsers : [first.fromUser],
+              title: first.conversation.type === 'group' ? first.conversation.name || 'Group Call' : first.fromUser.name,
+              isGroup: first.conversation.type === 'group',
+            });
+            startRingtone('incoming');
+
+            const pendingAct = pendingUrlCallActionRef.current;
+            if (pendingAct && pendingAct.callId === first.call.id) {
+              pendingUrlCallActionRef.current = null;
+              if (pendingAct.action === 'decline') {
+                stopRingtone();
+                ws.send(JSON.stringify({ event: 'call:reject', payload: { callId: first.call.id, reason: 'Declined' } }));
+                setCallState(null);
+              }
+            }
+          }
+
           saveCachedSnapshot(initialParams.isNewSession, {
             user,
             usersMap: uMap,
@@ -1156,6 +1230,59 @@ export default function App() {
         }
 
         // === WebRTC Signaling Handlers ===
+        if (evt === 'user:nudged') {
+          const fromUser = payload.fromUser as UserProfile | undefined;
+          const convId = String(payload.conversationId || '');
+          playBellAlert();
+          try {
+            navigator.vibrate?.([250, 100, 250, 100, 400]);
+          } catch {
+            // Ignore
+          }
+          if (convId) setActiveConvId(convId);
+          showToast(`🔔 ${fromUser?.name || 'Someone'} is calling you online!`);
+          if (
+            document.hidden &&
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              new Notification(`🔔 ${fromUser?.name || 'Contact'} is calling you online!`, {
+                body: `${fromUser?.name || 'Someone'} wants to talk to you on BaatCheet.`,
+                icon: '/icon.svg',
+                tag: `baatcheet-nudge-${fromUser?.id || 'ping'}`,
+              });
+            } catch {
+              // Ignore
+            }
+          }
+          return;
+        }
+
+        if (evt === 'user:nudge-sent') {
+          if (payload.ok) {
+            const targetName = String(payload.targetName || 'Contact');
+            const pushCount = Number(payload.pushSentCount || 0);
+            const isOnline = Boolean(payload.isOnline);
+            if (pushCount > 0 || isOnline) {
+              showToast(`🔔 Bell alert sent to ${targetName}!`);
+            } else {
+              showToast(`🔔 Bell sent to ${targetName} (notifications not enabled on their device yet)`);
+            }
+          } else {
+            showToast(String(payload.message || 'Please wait before ringing again.'));
+          }
+          return;
+        }
+
+        if (evt === 'call:ringing') {
+          if (payload.offlinePushSent) {
+            showToast('📞 Ringing their phone via push notification...');
+          }
+          return;
+        }
+
         if (evt === 'call:unavailable') {
           cleanupCall();
           showToast(String(payload.reason || 'User is currently offline.'));
@@ -1377,6 +1504,116 @@ export default function App() {
     showToast,
   ]);
 
+  const subscribePushDevice = useCallback(
+    async (publicKey: string) => {
+      try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+        const stored = readStoredProfile(initialParams.isNewSession);
+        if (!stored?.userId || !stored?.sessionToken) return false;
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
+          });
+        }
+        const json = sub.toJSON();
+        if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return false;
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: stored.userId,
+            sessionToken: stored.sessionToken,
+            deviceId: stored.deviceId || currentDeviceId,
+            subscription: {
+              endpoint: json.endpoint,
+              keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+            },
+          }),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [currentDeviceId, initialParams.isNewSession]
+  );
+
+  useEffect(() => {
+    if (!currentUser || !vapidPublicKey) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    setNotifPermission(Notification.permission);
+    if (Notification.permission === 'granted') {
+      void subscribePushDevice(vapidPublicKey);
+    }
+  }, [currentUser, vapidPublicKey, subscribePushDevice]);
+
+  const handleEnablePushNotifications = useCallback(async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Push notifications are not supported on this browser.');
+      return false;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPermission(perm);
+      if (perm === 'granted') {
+        let key = vapidPublicKey;
+        if (!key) {
+          const r = (await fetch('/api/push/vapid-public-key')
+            .then((res) => res.json())
+            .catch(() => null)) as { publicKey?: string } | null;
+          if (r?.publicKey) key = String(r.publicKey);
+        }
+        if (key) {
+          const ok = await subscribePushDevice(key);
+          if (ok) {
+            showToast('🔔 Offline calls & bell alerts enabled!');
+            return true;
+          }
+        }
+        showToast('Notifications enabled!');
+        return true;
+      } else {
+        setPushDismissed(true);
+        showToast('Please allow notifications in browser settings to receive offline calls.');
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }, [vapidPublicKey, subscribePushDevice, showToast]);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; action?: string; data?: Record<string, unknown> } | null;
+      if (!msg) return;
+      if (msg.type === 'PUSH_RECEIVED' && msg.data?.type === 'nudge') {
+        playBellAlert();
+        if (msg.data.conversationId) setActiveConvId(String(msg.data.conversationId));
+        showToast(`🔔 ${String(msg.data.senderName || 'Someone')} is calling you online!`);
+      }
+      if (msg.type === 'NOTIFICATION_ACTION' && msg.data) {
+        const convId = msg.data.conversationId ? String(msg.data.conversationId) : '';
+        const callId = msg.data.callId ? String(msg.data.callId) : '';
+        if (convId) setActiveConvId(convId);
+        if (callId && msg.action) {
+          if (msg.action === 'decline' && callStateRef.current?.callId === callId) {
+            stopRingtone();
+            sendWs('call:reject', { callId, reason: 'Declined' });
+            cleanupCall();
+          } else {
+            pendingUrlCallActionRef.current = { callId, action: msg.action };
+          }
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, [cleanupCall, sendWs, showToast]);
+
   // === Actions ===
   const handleOnboardingSubmit = (data: OnboardingSubmitData) => {
     if (currentUser && data.mode === 'edit') {
@@ -1476,11 +1713,6 @@ export default function App() {
       .map((id) => usersMap[id])
       .filter((u): u is UserProfile => Boolean(u));
 
-    if (conv.type === 'dm' && peerUsers[0] && !peerUsers[0].online) {
-      showToast(`${peerUsers[0].name} is currently offline.`);
-      return;
-    }
-
     const callId = crypto.randomUUID();
     setSpeakerMode(callType === 'video' ? 'speaker' : 'normal');
     await acquireMedia(callType === 'video');
@@ -1530,10 +1762,6 @@ export default function App() {
       setActiveConvId(convId);
       window.setTimeout(() => {
         const peer = usersMap[targetUserId];
-        if (peer && !peer.online) {
-          showToast(`${peer.name} is currently offline.`);
-          return;
-        }
         const callId = crypto.randomUUID();
         setSpeakerMode(callType === 'video' ? 'speaker' : 'normal');
         acquireMedia(callType === 'video').then(() => {
@@ -2209,6 +2437,27 @@ export default function App() {
           <span>{wsStatus === 'reconnecting' ? 'Reconnecting...' : 'Syncing...'}</span>
         </div>
       )}
+      {notifPermission === 'default' && !pushDismissed && (
+        <div className="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] px-3.5 py-2 rounded-2xl bg-[#111B21]/95 dark:bg-[#202C33]/95 text-white text-xs shadow-xl border border-white/10 flex items-center gap-2.5 animate-slide-up">
+          <span>🔔</span>
+          <span className="truncate">Enable alerts for offline calls &amp; Bell ring</span>
+          <button
+            type="button"
+            onClick={() => void handleEnablePushNotifications()}
+            className="px-2.5 py-1 rounded-lg bg-[#00A884] hover:bg-[#029070] text-white font-semibold shrink-0 transition-colors"
+          >
+            Enable
+          </button>
+          <button
+            type="button"
+            onClick={() => setPushDismissed(true)}
+            className="text-white/60 hover:text-white px-1"
+            aria-label="Dismiss"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
@@ -2363,7 +2612,18 @@ export default function App() {
             sendWs('user:toggle-block', { targetUserId });
           }}
           onStartCall={(callType) => {
-            if (activeConvId) handleStartCallForConv(activeConvId, callType);
+            if (activeConvId) {
+              if (notifPermission === 'default') void handleEnablePushNotifications();
+              handleStartCallForConv(activeConvId, callType);
+            }
+          }}
+          onRingBell={(targetUserId) => {
+            if (!activeConvId) return;
+            if (notifPermission === 'default') void handleEnablePushNotifications();
+            sendWs('user:nudge', {
+              conversationId: activeConvId,
+              targetUserId,
+            });
           }}
           onScratchMessage={(messageId) => {
             if (activeConvId) {

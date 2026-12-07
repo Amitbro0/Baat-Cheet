@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baatcheet-shell-v3';
+const CACHE_NAME = 'baatcheet-shell-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -33,5 +33,75 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(event.request))
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: 'BaatCheet', body: event.data ? event.data.text() : 'New notification' };
+  }
+
+  const isCall = data.type === 'call';
+  const title = data.title || (isCall ? '📞 Incoming Call on BaatCheet' : '🔔 BaatCheet');
+  const body = data.body || 'Tap to open BaatCheet';
+  const tag = isCall
+    ? `baatcheet-call-${data.callId || 'live'}`
+    : `baatcheet-nudge-${data.senderId || 'ping'}`;
+
+  const options = {
+    body,
+    icon: '/icon.svg',
+    badge: '/icon.svg',
+    tag,
+    renotify: true,
+    requireInteraction: true,
+    vibrate: isCall ? [500, 200, 500, 200, 500, 200, 500] : [250, 100, 250, 100, 400],
+    data,
+    actions: isCall
+      ? [
+          { action: 'answer', title: '📞 Answer' },
+          { action: 'decline', title: '✖ Decline' },
+        ]
+      : [{ action: 'open', title: '💬 Come Online' }],
+  };
+
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          client.postMessage({ type: 'PUSH_RECEIVED', data });
+        }
+      }),
+    ])
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const action = event.action || 'open';
+  const params = new URLSearchParams();
+  if (data.conversationId) params.set('openConv', String(data.conversationId));
+  if (data.callId) params.set('incomingCall', String(data.callId));
+  if (action) params.set('callAction', String(action));
+  const targetUrl = params.toString() ? `/?${params.toString()}` : '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({ type: 'NOTIFICATION_ACTION', action, data });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
   );
 });
