@@ -45,6 +45,8 @@ import {
   PlusSquare,
   Smartphone,
   LogOut,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { CallRecord, ChatMessage, Conversation, DeviceSession, StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -84,6 +86,8 @@ interface SidebarProps {
   devices?: DeviceSession[];
   currentDeviceId?: string;
   onLogoutDevice?: (deviceId: string) => void;
+  bellSoundEnabled?: boolean;
+  onToggleBellSound?: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
 }
@@ -120,6 +124,8 @@ export function Sidebar({
   devices = [],
   currentDeviceId,
   onLogoutDevice,
+  bellSoundEnabled = true,
+  onToggleBellSound,
   canInstallApp,
   onInstallApp,
 }: SidebarProps) {
@@ -1382,6 +1388,39 @@ export function Sidebar({
                     </div>
                   )}
                 </div>
+
+                {onToggleBellSound && (
+                  <button
+                    type="button"
+                    onClick={onToggleBellSound}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      {bellSoundEnabled ? (
+                        <Volume2 className="w-5 h-5 text-[#00A884] shrink-0" />
+                      ) : (
+                        <VolumeX className="w-5 h-5 text-[#667781] shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          Bell &amp; Alert Sound
+                        </p>
+                        <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                          {bellSoundEnabled ? 'Sound ON (tap to mute)' : 'Muted (tap to turn ON)'}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                        bellSoundEnabled
+                          ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                          : 'bg-black/10 dark:bg-white/10 text-[#667781] dark:text-[#8696A0]'
+                      }`}
+                    >
+                      {bellSoundEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

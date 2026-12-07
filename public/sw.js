@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baatcheet-shell-v5';
+const CACHE_NAME = 'baatcheet-shell-v6';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -45,8 +45,9 @@ self.addEventListener('push', (event) => {
   }
 
   const isCall = data.type === 'call';
-  const title = data.title || (isCall ? '📞 Incoming Call on BaatCheet' : '🔔 BaatCheet');
-  const body = data.body || 'Tap to open BaatCheet';
+  // Privacy-first: never expose sender name, caller, or message text on lockscreen notifications
+  const title = 'BaatCheet';
+  const body = 'Tap to open';
   const tag = isCall
     ? `baatcheet-call-${data.callId || 'live'}`
     : `baatcheet-nudge-${data.senderId || 'ping'}`;
@@ -55,7 +56,7 @@ self.addEventListener('push', (event) => {
     body,
     icon: '/icon.svg',
     badge: '/icon.svg',
-    sound: isCall ? undefined : '/bell-sound.mp3',
+    sound: '/bell-sound.mp3',
     tag,
     renotify: true,
     requireInteraction: true,
@@ -63,10 +64,10 @@ self.addEventListener('push', (event) => {
     data,
     actions: isCall
       ? [
-          { action: 'answer', title: '📞 Answer' },
-          { action: 'decline', title: '✖ Decline' },
+          { action: 'answer', title: 'Answer' },
+          { action: 'decline', title: 'Decline' },
         ]
-      : [{ action: 'open', title: '💬 Come Online' }],
+      : [{ action: 'open', title: 'Open' }],
   };
 
   event.waitUntil(

@@ -111,6 +111,24 @@ export function stopRingtone() {
   }
 }
 
+const BELL_SOUND_KEY = 'baatcheet_bell_sound_v1';
+
+export function isBellSoundEnabled(): boolean {
+  try {
+    return localStorage.getItem(BELL_SOUND_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setBellSoundEnabled(enabled: boolean) {
+  try {
+    localStorage.setItem(BELL_SOUND_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 let bellAudio: HTMLAudioElement | null = null;
 
 function getBellAudio(): HTMLAudioElement | null {
@@ -126,6 +144,7 @@ function getBellAudio(): HTMLAudioElement | null {
 }
 
 export function playBellAlert() {
+  if (!isBellSoundEnabled()) return;
   const audio = getBellAudio();
   if (audio) {
     try {

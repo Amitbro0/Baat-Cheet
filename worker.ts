@@ -2471,11 +2471,9 @@ export class BaatCheetHub extends DurableObject<Env> {
 
         const sent = await this.sendPushToUser(tid, {
           type: 'nudge',
-          title: `🔔 ${me.name} is calling you online!`,
-          body: `${me.name} (${me.code}) wants to talk to you on BaatCheet. Tap to come online now.`,
+          title: 'BaatCheet',
+          body: 'Tap to open',
           senderId: me.id,
-          senderName: me.name,
-          senderCode: me.code,
           conversationId,
           time: now,
         });
@@ -2572,14 +2570,12 @@ export class BaatCheetHub extends DurableObject<Env> {
         if (!this.hasPushSubscriptions(targetId)) continue;
         void this.sendPushToUser(targetId, {
           type: 'call',
-          title: `📞 Incoming ${callType === 'video' ? 'Video' : 'Voice'} Call — ${me.name}`,
-          body: `${me.name} (${me.code}) is calling you on BaatCheet! Tap to Answer.`,
+          title: 'BaatCheet',
+          body: 'Tap to open',
           callId: call.id,
           callType,
           conversationId,
           callerId: me.id,
-          callerName: me.name,
-          callerCode: me.code,
           time: Date.now(),
         });
       }

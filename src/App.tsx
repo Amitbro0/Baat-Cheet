@@ -28,9 +28,11 @@ import { RemoveContactModal } from './components/RemoveContactModal';
 import { AdminPanel } from './components/AdminPanel';
 import { AVATAR_COLORS } from './utils/format';
 import {
+  isBellSoundEnabled,
   playBellAlert,
   playMessagePop,
   playOutgoingClick,
+  setBellSoundEnabled as persistBellSoundEnabled,
   startRingtone,
   stopRingtone,
 } from './utils/sounds';
@@ -287,6 +289,7 @@ export default function App() {
     }
   });
   const [requestingPermissions, setRequestingPermissions] = useState(false);
+  const [bellSoundEnabled, setBellSoundEnabled] = useState<boolean>(() => isBellSoundEnabled());
   const pendingUrlCallActionRef = useRef<{ callId: string; action: string } | null>(
     initialParams.incomingCall && initialParams.callAction
       ? { callId: initialParams.incomingCall, action: initialParams.callAction }
@@ -1239,32 +1242,16 @@ export default function App() {
 
         // === WebRTC Signaling Handlers ===
         if (evt === 'user:nudged') {
-          const fromUser = payload.fromUser as UserProfile | undefined;
           const convId = String(payload.conversationId || '');
           playBellAlert();
-          try {
-            navigator.vibrate?.([250, 100, 250, 100, 400]);
-          } catch {
-            // Ignore
-          }
-          if (convId) setActiveConvId(convId);
-          showToast(`🔔 ${fromUser?.name || 'Someone'} is calling you online!`);
-          if (
-            document.hidden &&
-            typeof window !== 'undefined' &&
-            'Notification' in window &&
-            Notification.permission === 'granted'
-          ) {
+          if (isBellSoundEnabled()) {
             try {
-              new Notification(`🔔 ${fromUser?.name || 'Contact'} is calling you online!`, {
-                body: `${fromUser?.name || 'Someone'} wants to talk to you on BaatCheet.`,
-                icon: '/icon.svg',
-                tag: `baatcheet-nudge-${fromUser?.id || 'ping'}`,
-              });
+              navigator.vibrate?.([250, 100, 250, 100, 400]);
             } catch {
               // Ignore
             }
           }
+          if (convId) setActiveConvId(convId);
           return;
         }
 
@@ -1631,7 +1618,6 @@ export default function App() {
       if (msg.type === 'PUSH_RECEIVED' && msg.data?.type === 'nudge') {
         playBellAlert();
         if (msg.data.conversationId) setActiveConvId(String(msg.data.conversationId));
-        showToast(`🔔 ${String(msg.data.senderName || 'Someone')} is calling you online!`);
       }
       if (msg.type === 'NOTIFICATION_ACTION' && msg.data) {
         const convId = msg.data.conversationId ? String(msg.data.conversationId) : '';
@@ -2562,6 +2548,13 @@ export default function App() {
           }}
           onOpenMediaCheck={() => setShowMediaCheck(true)}
           onToggleDark={() => setDarkMode((d) => !d)}
+          bellSoundEnabled={bellSoundEnabled}
+          onToggleBellSound={() => {
+            const next = !bellSoundEnabled;
+            setBellSoundEnabled(next);
+            persistBellSoundEnabled(next);
+            showToast(next ? '🔔 Bell & alert sound ON' : '🔕 Bell & alert sound muted');
+          }}
           onCopyInviteLink={handleCopyInviteLink}
           onOpenSecondTab={handleOpenSecondTab}
           onOpenCreateStatus={() => setShowCreateStatus(true)}
