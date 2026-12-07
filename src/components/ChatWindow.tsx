@@ -378,6 +378,10 @@ export function ChatWindow({
     onTyping(false, 'typing');
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
+      inputRef.current.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        inputRef.current?.focus({ preventScroll: true });
+      });
     }
   };
 
@@ -1954,6 +1958,8 @@ export function ChatWindow({
                   {text.trim().length > 0 ? (
                     <button
                       type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
                       onClick={handleSendText}
                       aria-label={editingMsg ? 'Save edit' : 'Send message'}
                       className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#008f6f] text-white flex items-center justify-center transition-transform active:scale-95 shadow-xs"
