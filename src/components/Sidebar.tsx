@@ -370,7 +370,7 @@ export function Sidebar({
       {/* Main List Column */}
       <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
         {/* Top Bar (Emerald Chat #075E54) */}
-        <header className="h-16 px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
+        <header className="min-h-16 safe-pt px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="text-xl font-bold text-white tracking-tight truncate">
               {activeTab === 'chats'

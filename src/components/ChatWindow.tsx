@@ -560,7 +560,7 @@ export function ChatWindow({
       <div className="flex-1 h-full flex flex-col min-w-0">
         {/* Chat Header OR Multi-Select Toolbar */}
         {selectMode ? (
-          <header className="h-16 px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
+          <header className="min-h-16 safe-pt px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -609,7 +609,7 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className="h-16 px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative shadow-xs">
+          <header className="min-h-16 safe-pt px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative shadow-xs">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
