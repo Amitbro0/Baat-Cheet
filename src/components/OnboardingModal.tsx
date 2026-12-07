@@ -474,7 +474,7 @@ export function OnboardingModal({
             </div>
           </div>
         </form>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }

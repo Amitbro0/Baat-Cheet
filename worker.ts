@@ -395,10 +395,14 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   private getMessagesForUser(userId: string): Record<string, ChatMessage[]> {
     const result: Record<string, ChatMessage[]> = {};
+    const now = Date.now();
     for (const conv of this.getUserConversations(userId)) {
       const clearedAt = conv.clearedAt?.[userId] || 0;
       const visible = (this.store.messages[conv.id] || []).filter(
-        (m) => m.createdAt > clearedAt && !(m.deletedFor || []).includes(userId)
+        (m) =>
+          m.createdAt > clearedAt &&
+          !(m.deletedFor || []).includes(userId) &&
+          (!m.expiresAt || m.expiresAt > now)
       );
       result[conv.id] = visible.slice(-40);
     }
@@ -1527,6 +1531,13 @@ export class BaatCheetHub extends DurableObject<Env> {
         audioDuration: typeof payload.audioDuration === 'number' ? payload.audioDuration : undefined,
         viewOnce: Boolean(payload.viewOnce) && (kind === 'image' || kind === 'video'),
         viewedOnceBy: [],
+        scratch: Boolean(payload.scratch),
+        scratchedBy: Boolean(payload.scratch) ? [currentUserId] : [],
+        whisper: Boolean(payload.whisper),
+        expiresAt:
+          typeof payload.expiresAt === 'number' && payload.expiresAt > Date.now()
+            ? payload.expiresAt
+            : undefined,
         poll: payload.poll as ChatMessage['poll'],
         location: payload.location as ChatMessage['location'],
         contact: payload.contact as ChatMessage['contact'],
@@ -1587,6 +1598,26 @@ export class BaatCheetHub extends DurableObject<Env> {
 
       for (const memberId of conv.memberIds) {
         this.sendToUser(memberId, 'msg:updated', { message: msg });
+      }
+      return;
+    }
+
+    if (event === 'msg:scratch') {
+      const conversationId = String(payload.conversationId || '');
+      const messageId = String(payload.messageId || '');
+      const conv = this.store.conversations[conversationId];
+      if (!conv || !conv.memberIds.includes(currentUserId)) return;
+
+      const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
+      if (!msg || !msg.scratch || msg.deleted) return;
+
+      msg.scratchedBy = msg.scratchedBy || [];
+      if (!msg.scratchedBy.includes(currentUserId)) {
+        msg.scratchedBy.push(currentUserId);
+        this.saveMessages(conversationId);
+        for (const memberId of conv.memberIds) {
+          this.sendToUser(memberId, 'msg:updated', { message: msg });
+        }
       }
       return;
     }

@@ -42,6 +42,8 @@ import {
   Film,
   ExternalLink,
   Lock,
+  Sparkles,
+  EyeOff,
 } from 'lucide-react';
 import type {
   ChatMessage,
@@ -53,6 +55,7 @@ import type {
   UserProfile,
 } from '../types';
 import { Avatar } from './Avatar';
+import { ScratchCardBubble } from './ScratchCardBubble';
 import { compressImageFile } from '../utils/media';
 import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
@@ -88,11 +91,15 @@ interface ChatWindowProps {
     fileSize?: number;
     audioDuration?: number;
     viewOnce?: boolean;
+    scratch?: boolean;
+    whisper?: boolean;
+    expiresAt?: number;
     poll?: PollData;
     location?: LocationData;
     contact?: SharedContactData;
     replyTo?: ReplyPreview;
   }) => void;
+  onScratchMessage: (messageId: string) => void;
   onEditMessage: (messageId: string, newText: string) => void;
   onTyping: (isTyping: boolean, mode?: 'typing' | 'recording') => void;
   onReactMessage: (messageId: string, emoji: string) => void;
@@ -178,6 +185,7 @@ export function ChatWindow({
   onRemoveGroupMember,
   onToggleBlockPeer,
   onStartCall,
+  onScratchMessage,
   onOpenSelfCheck,
   onCopyInviteLink,
   onOpenSecondTab,
@@ -198,10 +206,25 @@ export function ChatWindow({
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(60);
+  const [sendMode, setSendMode] = useState<'normal' | 'scratch' | 'whisper'>('normal');
+  const [revealedWhispers, setRevealedWhispers] = useState<Record<string, boolean>>({});
+  const [heartBurstId, setHeartBurstId] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
     setVisibleLimit(60);
   }, [conversation?.id]);
+
+  const hasExpiring = useMemo(
+    () => messages.some((m) => Boolean(m.expiresAt)),
+    [messages]
+  );
+
+  useEffect(() => {
+    if (!hasExpiring) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasExpiring]);
   const [replyTo, setReplyTo] = useState<ReplyPreview | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -287,14 +310,15 @@ export function ChatWindow({
   }, [messages.length, conversation?.id, typingEntries.length]);
 
   const filteredMessages = useMemo(() => {
-    if (!searchQuery.trim()) return messages;
+    const active = messages.filter((m) => !m.expiresAt || m.expiresAt > nowTick);
+    if (!searchQuery.trim()) return active;
     const q = searchQuery.trim().toLowerCase();
-    return messages.filter(
+    return active.filter(
       (m) =>
         (m.text || '').toLowerCase().includes(q) ||
         (m.fileName || '').toLowerCase().includes(q)
     );
-  }, [messages, searchQuery]);
+  }, [messages, searchQuery, nowTick]);
 
   const mediaMessages = useMemo(
     () =>
@@ -340,8 +364,14 @@ export function ChatWindow({
     onSendMessage({
       kind: 'text',
       text: trimmed,
+      scratch: sendMode === 'scratch' ? true : undefined,
+      whisper: sendMode === 'whisper' ? true : undefined,
+      expiresAt: sendMode === 'whisper' ? Date.now() + 30_000 : undefined,
       replyTo: replyTo || undefined,
     });
+    if (sendMode === 'scratch') {
+      setSendMode('normal');
+    }
     setText('');
     setReplyTo(null);
     setShowEmoji(false);
@@ -960,12 +990,25 @@ export function ChatWindow({
                   onClick={() => {
                     if (selectMode) toggleSelectMessage(msg.id);
                   }}
+                  onDoubleClick={() => {
+                    if (selectMode || msg.deleted || msg.scratch) return;
+                    onReactMessage(msg.id, '❤️');
+                    setHeartBurstId(msg.id);
+                    window.setTimeout(() => {
+                      setHeartBurstId((cur) => (cur === msg.id ? null : cur));
+                    }, 720);
+                  }}
                   className={`flex items-center gap-2 ${isMine ? 'justify-end' : 'justify-start'} ${
                     isFirstInGroup ? 'mt-2' : ''
                   } ${selectMode ? 'cursor-pointer py-0.5 px-1 rounded-xl' : ''} ${
                     isSelected ? 'bg-[#00A884]/15' : ''
-                  } group relative`}
+                  } group relative animate-msg-in`}
                 >
+                  {heartBurstId === msg.id && (
+                    <span className="pointer-events-none absolute left-1/2 top-1/2 z-40 text-2xl animate-heart-burst">
+                      ❤️
+                    </span>
+                  )}
                   {selectMode && (
                     <div
                       className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
@@ -1296,6 +1339,46 @@ export function ChatWindow({
                         >
                           <Download className="w-4 h-4" />
                         </a>
+                      </div>
+                    ) : msg.scratch && !msg.deleted ? (
+                      <ScratchCardBubble
+                        text={msg.text || ''}
+                        isMine={isMine}
+                        alreadyScratched={Boolean(msg.scratchedBy?.includes(currentUser.id))}
+                        onReveal={() => onScratchMessage(msg.id)}
+                      />
+                    ) : msg.whisper && !msg.deleted ? (
+                      <div
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRevealedWhispers((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }));
+                        }}
+                        className="cursor-pointer select-none space-y-1 pr-4"
+                        title="Tap to reveal / hide whisper"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#7C3AED] dark:text-[#C4B5FD]">
+                          <span className="flex items-center gap-1">
+                            <EyeOff className="w-3 h-3" />
+                            <span>Whisper · Silent</span>
+                          </span>
+                          {msg.expiresAt && (
+                            <span className="font-mono-nums px-1.5 py-0.5 rounded-full bg-[#7C3AED]/15">
+                              {Math.max(0, Math.ceil((msg.expiresAt - nowTick) / 1000))}s
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`text-[14.5px] leading-snug whitespace-pre-wrap break-words transition-all duration-200 ${
+                            revealedWhispers[msg.id] || isMine ? 'blur-0 opacity-100' : 'blur-xs opacity-70'
+                          }`}
+                        >
+                          {renderRichText(msg.text || '')}
+                        </p>
+                        {!revealedWhispers[msg.id] && !isMine && (
+                          <p className="text-[10px] text-[#667781] dark:text-[#8696A0]">
+                            Tap to peek whisper
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <p className="text-[14.5px] leading-snug whitespace-pre-wrap break-words pr-6">
@@ -1768,35 +1851,103 @@ export function ChatWindow({
                   />
                 </div>
 
-                <div className="flex-1 bg-white dark:bg-[#2A3942] rounded-2xl pl-4 pr-2 py-1.5 border border-black/5 dark:border-white/5 flex items-center gap-1.5">
-                  <textarea
-                    ref={inputRef}
-                    rows={1}
-                    value={text}
-                    onChange={(e) => {
-                      handleTextChange(e.target.value);
-                      e.target.style.height = 'auto';
-                      e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
-                    }}
-                    onKeyDown={handleKeyDown}
-                    placeholder={editingMsg ? 'Edit your message...' : 'Type a message'}
-                    className="flex-1 resize-none bg-transparent text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none max-h-[120px] leading-5 py-1"
-                  />
-                  {!editingMsg && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAttachMenu(false);
-                        setShowEmoji(false);
-                        setShowCameraModal(true);
-                      }}
-                      aria-label="Instant camera photo or video"
-                      title="Instant Camera (Photo / Video / View Once)"
-                      className="w-9 h-9 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1] hover:text-[#00A884] flex items-center justify-center shrink-0 transition-colors"
-                    >
-                      <Camera className="w-5 h-5" />
-                    </button>
+                <div className="flex-1 bg-white dark:bg-[#2A3942] rounded-2xl pl-4 pr-2 py-1.5 border border-black/5 dark:border-white/5 flex flex-col">
+                  {sendMode !== 'normal' && !editingMsg && (
+                    <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-black/5 dark:border-white/5 text-[11px] font-semibold">
+                      <span
+                        className={`flex items-center gap-1 ${
+                          sendMode === 'scratch'
+                            ? 'text-[#008069] dark:text-[#25D366]'
+                            : 'text-[#7C3AED] dark:text-[#C4B5FD]'
+                        }`}
+                      >
+                        {sendMode === 'scratch' ? (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Secret Scratch Note Mode</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Whisper Mode (Silent · 30s vanish)</span>
+                          </>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSendMode('normal')}
+                        className="text-[10px] text-[#667781] hover:text-[#111B21] dark:hover:text-white px-1.5"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   )}
+                  <div className="flex items-center gap-1">
+                    <textarea
+                      ref={inputRef}
+                      rows={1}
+                      value={text}
+                      onChange={(e) => {
+                        handleTextChange(e.target.value);
+                        e.target.style.height = 'auto';
+                        e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+                      }}
+                      onKeyDown={handleKeyDown}
+                      placeholder={
+                        editingMsg
+                          ? 'Edit your message...'
+                          : sendMode === 'scratch'
+                          ? 'Write a Secret Scratch Note...'
+                          : sendMode === 'whisper'
+                          ? 'Whisper silently (vanishes in 30s)...'
+                          : 'Type a message'
+                      }
+                      className="flex-1 resize-none bg-transparent text-[15px] text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none max-h-[120px] leading-5 py-1"
+                    />
+                    {!editingMsg && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSendMode((m) => (m === 'scratch' ? 'normal' : 'scratch'))}
+                          aria-label="Secret Scratch Note"
+                          title="Send Secret Scratch Note"
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                            sendMode === 'scratch'
+                              ? 'bg-[#00A884]/20 text-[#008069] dark:text-[#25D366]'
+                              : 'hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                          }`}
+                        >
+                          <Sparkles className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSendMode((m) => (m === 'whisper' ? 'normal' : 'whisper'))}
+                          aria-label="Whisper Mode"
+                          title="Whisper Mode (Silent + 30s auto-vanish)"
+                          className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                            sendMode === 'whisper'
+                              ? 'bg-[#7C3AED]/20 text-[#7C3AED] dark:text-[#C4B5FD]'
+                              : 'hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                          }`}
+                        >
+                          <EyeOff className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu(false);
+                            setShowEmoji(false);
+                            setShowCameraModal(true);
+                          }}
+                          aria-label="Instant camera photo or video"
+                          title="Instant Camera (Photo / Video / View Once)"
+                          className="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-[#54656F] dark:text-[#AEBAC1] hover:text-[#00A884] flex items-center justify-center shrink-0 transition-colors"
+                        >
+                          <Camera className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div className="shrink-0 pb-0.5">

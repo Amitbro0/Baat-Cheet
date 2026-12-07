@@ -909,7 +909,7 @@ export default function App() {
           ) {
             const conv = conversationsRef.current.find((c) => c.id === message.conversationId);
             const isMuted = Boolean(conv?.mutedBy?.[currentUserRef.current.id]);
-            if (!isMuted) playMessagePop();
+            if (!isMuted && !message.whisper) playMessagePop();
           }
           return;
         }
@@ -1848,6 +1848,9 @@ export default function App() {
     fileSize?: number;
     audioDuration?: number;
     viewOnce?: boolean;
+    scratch?: boolean;
+    whisper?: boolean;
+    expiresAt?: number;
     poll?: PollData;
     location?: LocationData;
     contact?: SharedContactData;
@@ -1868,6 +1871,10 @@ export default function App() {
       audioDuration: payload.audioDuration,
       viewOnce: payload.viewOnce,
       viewedOnceBy: payload.viewOnce ? [] : undefined,
+      scratch: payload.scratch,
+      scratchedBy: payload.scratch ? [currentUser.id] : undefined,
+      whisper: payload.whisper,
+      expiresAt: payload.expiresAt,
       poll: payload.poll,
       location: payload.location,
       contact: payload.contact,
@@ -2170,6 +2177,11 @@ export default function App() {
           }}
           onStartCall={(callType) => {
             if (activeConvId) handleStartCallForConv(activeConvId, callType);
+          }}
+          onScratchMessage={(messageId) => {
+            if (activeConvId) {
+              sendWs('msg:scratch', { conversationId: activeConvId, messageId });
+            }
           }}
           onOpenSelfCheck={() => setShowMediaCheck(true)}
           onCopyInviteLink={handleCopyInviteLink}

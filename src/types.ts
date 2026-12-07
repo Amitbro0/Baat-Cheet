@@ -98,6 +98,10 @@ export interface ChatMessage {
   audioDuration?: number;
   viewOnce?: boolean;
   viewedOnceBy?: string[];
+  scratch?: boolean;
+  scratchedBy?: string[];
+  whisper?: boolean;
+  expiresAt?: number;
   poll?: PollData;
   location?: LocationData;
   contact?: SharedContactData;

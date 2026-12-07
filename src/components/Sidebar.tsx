@@ -653,6 +653,10 @@ export function Sidebar({
                               <span className="truncate">
                                 {lastMsg.deleted
                                   ? 'This message was deleted'
+                                  : lastMsg.scratch
+                                  ? '✨ Secret Scratch Note'
+                                  : lastMsg.whisper
+                                  ? '🤫 Whisper message'
                                   : lastMsg.viewOnce
                                   ? lastMsg.kind === 'video'
                                     ? 'View once video'

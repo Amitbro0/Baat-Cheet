@@ -132,6 +132,47 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes shimmerFoil {
+  0% {
+    background-position: -180% 0;
+  }
+  100% {
+    background-position: 180% 0;
+  }
+}
+
+.scratch-foil-shimmer {
+  background: linear-gradient(
+    115deg,
+    rgba(7, 94, 84, 0.92) 0%,
+    rgba(0, 168, 132, 0.96) 35%,
+    rgba(141, 213, 200, 0.95) 50%,
+    rgba(0, 168, 132, 0.96) 65%,
+    rgba(7, 94, 84, 0.92) 100%
+  );
+  background-size: 250% 100%;
+  animation: shimmerFoil 3s linear infinite;
+}
+
+@keyframes heartBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -65%) scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -120%) scale(0.9);
+  }
+}
+
+.animate-heart-burst {
+  animation: heartBurst 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Clean custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
