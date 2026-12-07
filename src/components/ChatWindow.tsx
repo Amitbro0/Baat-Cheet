@@ -197,6 +197,11 @@ export function ChatWindow({
   const [showPollModal, setShowPollModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(60);
+
+  useEffect(() => {
+    setVisibleLimit(60);
+  }, [conversation?.id]);
   const [replyTo, setReplyTo] = useState<ReplyPreview | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -850,8 +855,20 @@ export function ChatWindow({
             </div>
           )}
 
-          {filteredMessages.map((msg, idx) => {
-            const prevMsg = idx > 0 ? filteredMessages[idx - 1] : null;
+          {filteredMessages.length > visibleLimit && (
+            <div className="flex justify-center py-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + 60)}
+                className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-[#202C33] text-xs font-medium text-[#075E54] dark:text-[#25D366] shadow-xs border border-black/5 dark:border-white/10 hover:bg-white transition-transform active:scale-95"
+              >
+                Load older messages ({filteredMessages.length - visibleLimit} more)
+              </button>
+            </div>
+          )}
+
+          {filteredMessages.slice(-visibleLimit).map((msg, idx, visibleArr) => {
+            const prevMsg = idx > 0 ? visibleArr[idx - 1] : null;
             const prevDay = prevMsg ? new Date(prevMsg.createdAt).toDateString() : '';
             const curDay = new Date(msg.createdAt).toDateString();
             const showDateDivider = prevDay !== curDay;
@@ -1523,7 +1540,7 @@ export function ChatWindow({
             </button>
           </div>
         ) : (
-          <footer className="bg-[#F0F2F5] dark:bg-[#202C33] px-3 sm:px-4 py-2.5 border-t border-black/5 dark:border-white/5 shrink-0 relative">
+          <footer className="bg-[#F0F2F5] dark:bg-[#202C33] px-3 sm:px-4 py-2.5 safe-pb border-t border-black/5 dark:border-white/5 shrink-0 relative">
             {/* Reply / Edit Banner */}
             {(replyTo || editingMsg) && (
               <div className="mb-2 flex items-center justify-between gap-3 bg-white dark:bg-[#2A3942] rounded-xl px-3 py-2 border border-black/5 dark:border-white/5">

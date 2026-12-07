@@ -317,9 +317,10 @@ export class BaatCheetHub extends DurableObject<Env> {
     const result: Record<string, ChatMessage[]> = {};
     for (const conv of this.getUserConversations(userId)) {
       const clearedAt = conv.clearedAt?.[userId] || 0;
-      result[conv.id] = (this.store.messages[conv.id] || []).filter(
+      const visible = (this.store.messages[conv.id] || []).filter(
         (m) => m.createdAt > clearedAt && !(m.deletedFor || []).includes(userId)
       );
+      result[conv.id] = visible.slice(-40);
     }
     return result;
   }

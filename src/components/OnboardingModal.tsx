@@ -131,8 +131,8 @@ export function OnboardingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden max-h-[95vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 animate-fade-in">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden max-h-[95vh] overflow-y-auto animate-slide-up">
         <div className="bg-[#008069] dark:bg-[#202C33] text-white px-6 py-5 flex items-center justify-between border-b border-black/10 dark:border-white/10">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">

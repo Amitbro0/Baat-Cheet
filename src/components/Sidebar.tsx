@@ -527,7 +527,10 @@ export function Sidebar({
         )}
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+        <div
+          key={activeTab}
+          className="flex-1 min-h-0 overflow-y-auto divide-y divide-black/[0.04] dark:divide-white/[0.04] animate-tab-panel"
+        >
           {/* CHATS TAB */}
           {activeTab === 'chats' && (
             <>
@@ -1455,7 +1458,7 @@ export function Sidebar({
         {/* Mobile Bottom Tab Bar (Chats, Updates, Communities, Calls) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden h-14 bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
+          className="md:hidden min-h-[56px] safe-pb bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
         >
           <button
             type="button"

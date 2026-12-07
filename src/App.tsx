@@ -96,6 +96,59 @@ function clearStoredProfile(isNewSession: boolean) {
   }
 }
 
+const CACHE_KEY = 'baatcheet_cache_v1';
+
+interface CachedSnapshot {
+  user: UserProfile;
+  usersMap: Record<string, UserProfile>;
+  conversations: Conversation[];
+  messagesByConv: Record<string, ChatMessage[]>;
+  calls: CallRecord[];
+  statuses: StatusPost[];
+}
+
+function readCachedSnapshot(isNewSession: boolean, userId?: string): CachedSnapshot | null {
+  if (isNewSession || !userId) return null;
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedSnapshot;
+    if (parsed?.user?.id !== userId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedSnapshot(isNewSession: boolean, snap: CachedSnapshot) {
+  if (isNewSession) return;
+  try {
+    const lightMsgs: Record<string, ChatMessage[]> = {};
+    for (const [cid, list] of Object.entries(snap.messagesByConv)) {
+      lightMsgs[cid] = list.slice(-20).map((m) =>
+        m.mediaUrl && m.mediaUrl.length > 24000 ? { ...m, mediaUrl: undefined } : m
+      );
+    }
+    localStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({
+        ...snap,
+        messagesByConv: lightMsgs,
+      })
+    );
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function clearCachedSnapshot() {
+  try {
+    localStorage.removeItem(CACHE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export default function App() {
   const initialParams = useMemo(() => getInitialSearchParams(), []);
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
@@ -144,12 +197,20 @@ export default function App() {
     }
   });
 
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [usersMap, setUsersMap] = useState<Record<string, UserProfile>>({});
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [messagesByConv, setMessagesByConv] = useState<Record<string, ChatMessage[]>>({});
-  const [calls, setCalls] = useState<CallRecord[]>([]);
-  const [statuses, setStatuses] = useState<StatusPost[]>([]);
+  const initialCache = useMemo(
+    () => readCachedSnapshot(initialParams.isNewSession, savedProfile?.userId),
+    [initialParams.isNewSession, savedProfile?.userId]
+  );
+
+  const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => initialCache?.user || null);
+  const [usersMap, setUsersMap] = useState<Record<string, UserProfile>>(() => initialCache?.usersMap || {});
+  const [conversations, setConversations] = useState<Conversation[]>(() => initialCache?.conversations || []);
+  const [messagesByConv, setMessagesByConv] = useState<Record<string, ChatMessage[]>>(
+    () => initialCache?.messagesByConv || {}
+  );
+  const [calls, setCalls] = useState<CallRecord[]>(() => initialCache?.calls || []);
+  const [statuses, setStatuses] = useState<StatusPost[]>(() => initialCache?.statuses || []);
   const [typingByConv, setTypingByConv] = useState<
     Record<string, Record<string, 'typing' | 'recording'>>
   >({});
@@ -544,15 +605,33 @@ export default function App() {
   useEffect(() => {
     if (!savedProfile) return;
     let unmounted = false;
+    let retryDelay = 400;
+    let connectTimeout: number | null = null;
 
     function connect() {
       if (unmounted) return;
+      setWsStatus((prev) => (prev === 'connected' ? 'reconnecting' : 'connecting'));
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}/ws`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      connectTimeout = window.setTimeout(() => {
+        if (ws.readyState === WebSocket.CONNECTING) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore
+          }
+        }
+      }, 4500);
+
       ws.onopen = () => {
+        if (connectTimeout !== null) {
+          clearTimeout(connectTimeout);
+          connectTimeout = null;
+        }
+        retryDelay = 400;
         ws.send(
           JSON.stringify({
             event: 'auth:register',
@@ -582,6 +661,7 @@ export default function App() {
           const uMap: Record<string, UserProfile> = {};
           for (const u of allUsers) uMap[u.id] = u;
 
+          setWsStatus('connected');
           setAuthError(null);
           setCurrentUser(user);
           setUsersMap(uMap);
@@ -589,6 +669,14 @@ export default function App() {
           setMessagesByConv(msgsMap);
           setCalls(callHistory);
           setStatuses(activeStatuses);
+          saveCachedSnapshot(initialParams.isNewSession, {
+            user,
+            usersMap: uMap,
+            conversations: convs,
+            messagesByConv: msgsMap,
+            calls: callHistory,
+            statuses: activeStatuses,
+          });
           const nextSaved: SavedProfile = {
             userId: user.id,
             sessionToken,
@@ -618,6 +706,7 @@ export default function App() {
 
         if (evt === 'auth:error') {
           clearStoredProfile(initialParams.isNewSession);
+          clearCachedSnapshot();
           setAuthError(String(payload.message || 'Could not register ID. Please try another.'));
           setSavedProfile(null);
           setCurrentUser(null);
@@ -1089,8 +1178,15 @@ export default function App() {
       };
 
       ws.onclose = () => {
+        if (connectTimeout !== null) {
+          clearTimeout(connectTimeout);
+          connectTimeout = null;
+        }
         if (unmounted) return;
-        reconnectTimerRef.current = window.setTimeout(connect, 1800);
+        setWsStatus('reconnecting');
+        const delay = retryDelay;
+        retryDelay = Math.min(3000, Math.round(retryDelay * 1.8));
+        reconnectTimerRef.current = window.setTimeout(connect, delay);
       };
     }
 
@@ -1098,6 +1194,7 @@ export default function App() {
 
     return () => {
       unmounted = true;
+      if (connectTimeout !== null) clearTimeout(connectTimeout);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       wsRef.current?.close();
     };
@@ -1143,6 +1240,7 @@ export default function App() {
 
   const handleLogout = () => {
     clearStoredProfile(initialParams.isNewSession);
+    clearCachedSnapshot();
     cleanupCall();
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
     wsRef.current?.close();
@@ -1894,7 +1992,7 @@ export default function App() {
 
   if (!savedProfile || !currentUser) {
     return (
-      <div className="h-screen w-screen bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center">
+      <div className="h-[100dvh] w-full bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center animate-fade-in">
         {!savedProfile ? (
           <OnboardingModal
             initialName={onboardingDraft?.name || ''}
@@ -1906,7 +2004,7 @@ export default function App() {
             onSubmit={handleOnboardingSubmit}
           />
         ) : (
-          <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1]">
+          <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1] animate-slide-up">
             <div className="w-10 h-10 rounded-full border-3 border-[#00A884] border-t-transparent animate-spin" />
             <p className="text-sm font-medium">Connecting to BaatCheet...</p>
           </div>
@@ -1916,7 +2014,13 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21]">
+    <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21] relative">
+      {wsStatus !== 'connected' && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-full bg-[#075E54]/95 text-white text-[11px] font-medium shadow-md flex items-center gap-1.5 animate-fade-in pointer-events-none">
+          <span className="w-2 h-2 rounded-full bg-[#25D366] animate-pulse" />
+          <span>{wsStatus === 'reconnecting' ? 'Reconnecting...' : 'Syncing...'}</span>
+        </div>
+      )}
       <div
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
