@@ -147,3 +147,5 @@ export interface PeerMediaState {
   screenSharing?: boolean;
   onHold?: boolean;
 }
+
+export type ChatThemeId = 'default' | 'love' | 'romantic' | 'angry' | 'ocean' | 'midnight';

@@ -63,6 +63,7 @@ interface CallOverlayProps {
   audioDevices: MediaDeviceInfo[];
   selectedSinkId: string;
   callQuality: 'good' | 'fair' | 'poor';
+  callQualityLabel?: string;
   durationSec: number;
   minimized: boolean;
   mediaWarning: string | null;
@@ -218,6 +219,7 @@ export function CallOverlay({
   audioDevices,
   selectedSinkId,
   callQuality,
+  callQualityLabel,
   durationSec,
   minimized,
   mediaWarning,
@@ -584,16 +586,17 @@ export function CallOverlay({
             </span>
             {callState.status === 'connected' && (
               <span
-                title={`Signal: ${callQuality}`}
-                className="flex items-center gap-0.5 text-[11px]"
+                title={`Adaptive Quality: ${callQualityLabel || callQuality}`}
+                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-medium text-[#E9EDEF]"
               >
                 {callQuality === 'good' ? (
-                  <SignalHigh className="w-3.5 h-3.5 text-[#25D366]" />
+                  <SignalHigh className="w-3 h-3 text-[#25D366]" />
                 ) : callQuality === 'fair' ? (
-                  <SignalMedium className="w-3.5 h-3.5 text-amber-400" />
+                  <SignalMedium className="w-3 h-3 text-amber-400" />
                 ) : (
-                  <SignalLow className="w-3.5 h-3.5 text-red-400" />
+                  <SignalLow className="w-3 h-3 text-red-400" />
                 )}
+                {callQualityLabel && <span>{callQualityLabel}</span>}
               </span>
             )}
             <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-medium text-[#E9EDEF]">

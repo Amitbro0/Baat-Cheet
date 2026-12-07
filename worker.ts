@@ -106,6 +106,7 @@ export class BaatCheetHub extends DurableObject<Env> {
   private activityLogs: ActivityLog[] = [];
   private activeCalls = new Map<string, CallRecord>();
   private initialized = false;
+  private sessionSweepTimer: ReturnType<typeof setInterval> | null = null;
 
   private ensureInit() {
     if (this.initialized) return;
@@ -277,6 +278,85 @@ export class BaatCheetHub extends DurableObject<Env> {
     return false;
   }
 
+  private enforceSingleSessionSweep() {
+    this.ensureInit();
+    const byUser = new Map<string, WebSocket[]>();
+    let openCount = 0;
+
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState !== WebSocket.OPEN) continue;
+      openCount += 1;
+      const uid = this.getWsUserId(ws);
+      if (!uid) continue;
+      const list = byUser.get(uid) || [];
+      list.push(ws);
+      byUser.set(uid, list);
+    }
+
+    if (openCount === 0 && this.sessionSweepTimer) {
+      clearInterval(this.sessionSweepTimer);
+      this.sessionSweepTimer = null;
+      return;
+    }
+
+    let tokensChanged = false;
+    let usersChanged = false;
+
+    for (const [uid, sockets] of byUser.entries()) {
+      if (sockets.length < 2) continue;
+
+      if (this.sessionTokens[uid]) {
+        delete this.sessionTokens[uid];
+        tokensChanged = true;
+      }
+
+      for (const sock of sockets) {
+        try {
+          sock.send(
+            JSON.stringify({
+              event: 'auth:force-logout',
+              payload: {
+                message:
+                  'Security Alert: This ID was detected active on 2 devices at the same time. Both devices have been logged out. Your chats remain saved.',
+              },
+            })
+          );
+        } catch {
+          // Ignore send error
+        }
+        try {
+          sock.serializeAttachment({ userId: null } satisfies WsAttachment);
+          sock.close(4001, 'Logged out: multiple devices detected');
+        } catch {
+          // Ignore close error
+        }
+      }
+
+      const user = this.store.users[uid];
+      if (user) {
+        user.online = false;
+        user.lastSeen = Date.now();
+        usersChanged = true;
+        this.broadcastAll('user:updated', { user });
+        this.logActivity(
+          'security:multi-device-logout',
+          `${user.name} (${user.code})`,
+          `Detected ${sockets.length} concurrent devices; logged out all sessions`
+        );
+      }
+    }
+
+    if (tokensChanged) this.saveSessionTokens();
+    if (usersChanged) this.saveUsers();
+  }
+
+  private ensureSessionSweepTimer() {
+    if (this.sessionSweepTimer) return;
+    this.sessionSweepTimer = setInterval(() => {
+      this.enforceSingleSessionSweep();
+    }, 4000);
+  }
+
   private sendToUser(userId: string, event: string, payload: unknown) {
     const serialized = JSON.stringify({ event, payload });
     for (const ws of this.ctx.getWebSockets()) {
@@ -370,9 +450,9 @@ export class BaatCheetHub extends DurableObject<Env> {
     const rawUpper = queryRaw.trim().toUpperCase();
     return Object.values(this.store.users).find(
       (u) =>
-        u.handle.toLowerCase() === cleaned ||
-        u.code.toUpperCase() === rawUpper ||
-        u.code.replace(/^@/, '').toLowerCase() === cleaned
+        (u.handle || '').toLowerCase() === cleaned ||
+        (u.code || '').toUpperCase() === rawUpper ||
+        (u.code || '').replace(/^@/, '').toLowerCase() === cleaned
     );
   }
 
@@ -482,6 +562,304 @@ export class BaatCheetHub extends DurableObject<Env> {
     this.savePinHashes();
     this.saveSessionTokens();
     this.broadcastAll('user:deleted', { userId: targetUserId });
+  }
+
+  private async authenticateUser(
+    payload: Record<string, unknown>
+  ): Promise<
+    | {
+        ok: true;
+        user: UserProfile;
+        sessionToken: string;
+        readyPayload: {
+          user: UserProfile;
+          sessionToken: string;
+          users: UserProfile[];
+          conversations: Conversation[];
+          messagesByConv: Record<string, ChatMessage[]>;
+          calls: CallRecord[];
+          statuses: StatusPost[];
+        };
+        broadcastNewOrOnline: boolean;
+      }
+    | { ok: false; message: string; status: number; code?: string }
+  > {
+    try {
+      const mode =
+        payload.mode === 'login'
+          ? 'login'
+          : payload.mode === 'reconnect'
+          ? 'reconnect'
+          : 'register';
+      const rawHandle = typeof payload.handle === 'string' ? normalizeHandle(payload.handle) : '';
+      const rawPin = typeof payload.pin === 'string' ? payload.pin.trim() : '';
+
+      let user: UserProfile | undefined;
+
+      if (mode === 'login') {
+        if (!rawHandle) {
+          return { ok: false, message: 'Please enter your username or mobile number.', status: 400 };
+        }
+        const found = this.findUserByHandleOrCode(rawHandle);
+        if (!found) {
+          return {
+            ok: false,
+            message: 'No account found with that username or mobile number.',
+            status: 404,
+          };
+        }
+        const storedHash = this.pinHashes[found.id];
+        if (storedHash) {
+          const candidateHash = await hashPin(found.id, rawPin);
+          if (candidateHash !== storedHash) {
+            return {
+              ok: false,
+              message: 'Incorrect PIN / Password. Please try again.',
+              status: 401,
+            };
+          }
+        } else {
+          if (rawPin.length < 4) {
+            return {
+              ok: false,
+              message: 'Please enter a 4+ character PIN to protect this account.',
+              status: 400,
+            };
+          }
+          this.pinHashes[found.id] = await hashPin(found.id, rawPin);
+          this.savePinHashes();
+        }
+        if (found.suspended) {
+          return {
+            ok: false,
+            message: 'Your account has been suspended by the Admin.',
+            status: 403,
+          };
+        }
+
+        const activeElsewhere = this.isUserOnline(found.id);
+        const forceLogin = Boolean(payload.forceLogin);
+        if (activeElsewhere && !forceLogin) {
+          this.sendToUser(found.id, 'auth:login-attempt', {
+            time: Date.now(),
+          });
+          this.logActivity(
+            'user:login-blocked',
+            `${found.name} (${found.code})`,
+            'Blocked login attempt while active on another device'
+          );
+          return {
+            ok: false,
+            code: 'ACTIVE_ON_OTHER_DEVICE',
+            message:
+              'This ID is already active on another device. Continue to log out the other device and log in here.',
+            status: 409,
+          };
+        }
+
+        if (activeElsewhere && forceLogin) {
+          for (const sock of this.ctx.getWebSockets()) {
+            if (this.getWsUserId(sock) === found.id) {
+              try {
+                if (sock.readyState === WebSocket.OPEN) {
+                  sock.send(
+                    JSON.stringify({
+                      event: 'auth:force-logout',
+                      payload: {
+                        message:
+                          'You were logged out because this ID was logged in on another device. Your chats remain saved.',
+                      },
+                    })
+                  );
+                }
+                sock.serializeAttachment({ userId: null } satisfies WsAttachment);
+                sock.close(4001, 'Logged in on another device');
+              } catch {
+                // Ignore closed socket
+              }
+            }
+          }
+          this.logActivity(
+            'user:force-logout',
+            `${found.name} (${found.code})`,
+            'Logged out previous device on new device login'
+          );
+        }
+
+        found.online = true;
+        found.lastSeen = Date.now();
+        user = found;
+        this.logActivity('user:login', `${found.name} (${found.code})`, 'Logged into account');
+      } else if (mode === 'reconnect') {
+        const requestedId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
+        const existingUser = requestedId ? this.store.users[requestedId] : undefined;
+        if (!existingUser) {
+          return {
+            ok: false,
+            message: 'Account not found. Please log in or create an account.',
+            status: 404,
+          };
+        }
+        if (existingUser.suspended) {
+          return {
+            ok: false,
+            message: 'Your account has been suspended by the Admin.',
+            status: 403,
+          };
+        }
+        const expectedToken = this.sessionTokens[existingUser.id];
+        const providedToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : '';
+        if (!expectedToken || providedToken !== expectedToken) {
+          return {
+            ok: false,
+            message: 'Session expired. Please log in with your username/mobile and PIN.',
+            status: 401,
+          };
+        }
+        existingUser.online = true;
+        existingUser.lastSeen = Date.now();
+        user = existingUser;
+      } else {
+        if (!this.adminSettings.allowRegistrations) {
+          return {
+            ok: false,
+            message: 'New registrations are currently paused by the Admin.',
+            status: 403,
+          };
+        }
+        if (rawHandle.length < 3) {
+          return {
+            ok: false,
+            message: 'Enter a username or mobile number (at least 3 characters).',
+            status: 400,
+          };
+        }
+        if (rawPin.length < 4) {
+          return {
+            ok: false,
+            message: 'Please set a PIN / Password (at least 4 characters).',
+            status: 400,
+          };
+        }
+        const collision = Object.values(this.store.users).find(
+          (u) => (u.handle || '').toLowerCase() === rawHandle.toLowerCase()
+        );
+        if (collision) {
+          return {
+            ok: false,
+            message: `"${formatDisplayCode(rawHandle)}" is already registered. Switch to Login to access your saved chats.`,
+            status: 409,
+          };
+        }
+
+        const newId =
+          typeof payload.userId === 'string' &&
+          payload.userId.trim() &&
+          !this.store.users[payload.userId.trim()]
+            ? payload.userId.trim()
+            : crypto.randomUUID();
+        const name =
+          typeof payload.name === 'string' && payload.name.trim()
+            ? payload.name.trim().slice(0, 40)
+            : 'Guest';
+        const about =
+          typeof payload.about === 'string' && payload.about.trim()
+            ? payload.about.trim().slice(0, 120)
+            : 'Hey there! I am using BaatCheet.';
+        const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl : undefined;
+        const avatarColor =
+          typeof payload.avatarColor === 'string'
+            ? payload.avatarColor
+            : AVATAR_COLORS[Math.abs(newId.charCodeAt(0)) % AVATAR_COLORS.length];
+
+        user = {
+          id: newId,
+          handle: rawHandle,
+          code: formatDisplayCode(rawHandle),
+          name,
+          about,
+          avatarUrl,
+          avatarColor,
+          online: true,
+          lastSeen: Date.now(),
+          hiddenFromDirectory: !this.adminSettings.autoDiscoverable,
+          blockedUserIds: [],
+          hiddenContactIds: [],
+          hiddenConvIds: [],
+        };
+        this.pinHashes[user.id] = await hashPin(user.id, rawPin);
+        this.savePinHashes();
+        this.logActivity('user:register', `${user.name} (${user.code})`, 'Created new account');
+      }
+
+      const sessionToken =
+        mode === 'reconnect' && this.sessionTokens[user.id]
+          ? this.sessionTokens[user.id]
+          : crypto.randomUUID();
+      this.sessionTokens[user.id] = sessionToken;
+      this.saveSessionTokens();
+
+      this.store.users[user.id] = user;
+
+      const selfId = `self:${user.id}`;
+      let convsChanged = false;
+      if (!this.store.conversations[selfId]) {
+        this.store.conversations[selfId] = {
+          id: selfId,
+          type: 'self',
+          name: 'Saved Messages',
+          memberIds: [user.id],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        this.store.messages[selfId] = [];
+        this.saveMessages(selfId);
+        convsChanged = true;
+      }
+
+      for (const conv of this.getUserConversations(user.id)) {
+        const msgs = this.store.messages[conv.id] || [];
+        let updated = false;
+        for (const m of msgs) {
+          if (!m.deliveredTo.includes(user.id)) {
+            m.deliveredTo.push(user.id);
+            updated = true;
+            this.sendToUser(m.senderId, 'msg:status', {
+              conversationId: conv.id,
+              messageIds: [m.id],
+              deliveredBy: user.id,
+            });
+          }
+        }
+        if (updated) this.saveMessages(conv.id);
+      }
+
+      this.saveUsers();
+      if (convsChanged) this.saveConversations();
+
+      return {
+        ok: true,
+        user,
+        sessionToken,
+        readyPayload: {
+          user,
+          sessionToken,
+          users: this.getVisibleUsersFor(user.id),
+          conversations: this.getUserConversations(user.id),
+          messagesByConv: this.getMessagesForUser(user.id),
+          calls: this.getCallsForUser(user.id),
+          statuses: this.getActiveStatuses(),
+        },
+        broadcastNewOrOnline: !user.hiddenFromDirectory,
+      };
+    } catch (err) {
+      console.error('authenticateUser error:', err);
+      return {
+        ok: false,
+        message: 'Could not complete sign-in. Please try again.',
+        status: 500,
+      };
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -700,6 +1078,21 @@ export class BaatCheetHub extends DurableObject<Env> {
       return Response.json({ ok: false, error: 'Unknown admin endpoint' }, { status: 404 });
     }
 
+    if (url.pathname === '/api/auth' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+      const result = await this.authenticateUser(body);
+      if (!result.ok) {
+        return Response.json(
+          { ok: false, code: result.code, message: result.message },
+          { status: result.status }
+        );
+      }
+      if (result.broadcastNewOrOnline) {
+        this.broadcastAll('user:updated', { user: result.user }, result.user.id);
+      }
+      return Response.json({ ok: true, ...result.readyPayload });
+    }
+
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected WebSocket upgrade', { status: 426 });
@@ -729,256 +1122,32 @@ export class BaatCheetHub extends DurableObject<Env> {
     let currentUserId = this.getWsUserId(ws);
 
     if (event === 'auth:register') {
-      const mode =
-        payload.mode === 'login'
-          ? 'login'
-          : payload.mode === 'reconnect'
-          ? 'reconnect'
-          : 'register';
-      const rawHandle = typeof payload.handle === 'string' ? normalizeHandle(payload.handle) : '';
-      const rawPin = typeof payload.pin === 'string' ? payload.pin.trim() : '';
-
-      let user: UserProfile | undefined;
-
-      if (mode === 'login') {
-        if (!rawHandle) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Please enter your username or mobile number.' },
-            })
-          );
-          return;
-        }
-        const found = this.findUserByHandleOrCode(rawHandle);
-        if (!found) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'No account found with that username or mobile number.' },
-            })
-          );
-          return;
-        }
-        const storedHash = this.pinHashes[found.id];
-        if (storedHash) {
-          const candidateHash = await hashPin(found.id, rawPin);
-          if (candidateHash !== storedHash) {
-            ws.send(
-              JSON.stringify({
-                event: 'auth:error',
-                payload: { message: 'Incorrect PIN / Password. Please try again.' },
-              })
-            );
-            return;
-          }
-        } else {
-          if (rawPin.length < 4) {
-            ws.send(
-              JSON.stringify({
-                event: 'auth:error',
-                payload: { message: 'Please enter a 4+ character PIN to protect this account.' },
-              })
-            );
-            return;
-          }
-          this.pinHashes[found.id] = await hashPin(found.id, rawPin);
-          this.savePinHashes();
-        }
-        if (found.suspended) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Your account has been suspended by the Admin.' },
-            })
-          );
-          return;
-        }
-        found.online = true;
-        found.lastSeen = Date.now();
-        user = found;
-        this.logActivity('user:login', `${found.name} (${found.code})`, 'Logged into account');
-      } else if (mode === 'reconnect') {
-        const requestedId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
-        const existingUser = requestedId ? this.store.users[requestedId] : undefined;
-        if (!existingUser) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Account not found. Please log in or create an account.' },
-            })
-          );
-          return;
-        }
-        if (existingUser.suspended) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Your account has been suspended by the Admin.' },
-            })
-          );
-          return;
-        }
-        const expectedToken = this.sessionTokens[existingUser.id];
-        const providedToken = typeof payload.sessionToken === 'string' ? payload.sessionToken : '';
-        if (expectedToken && providedToken !== expectedToken) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Session expired. Please log in with your username/mobile and PIN.' },
-            })
-          );
-          return;
-        }
-        existingUser.online = true;
-        existingUser.lastSeen = Date.now();
-        user = existingUser;
-      } else {
-        if (!this.adminSettings.allowRegistrations) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'New registrations are currently paused by the Admin.' },
-            })
-          );
-          return;
-        }
-        if (rawHandle.length < 3) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Enter a username or mobile number (at least 3 characters).' },
-            })
-          );
-          return;
-        }
-        if (rawPin.length < 4) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: { message: 'Please set a PIN / Password (at least 4 characters).' },
-            })
-          );
-          return;
-        }
-        const collision = Object.values(this.store.users).find(
-          (u) => u.handle.toLowerCase() === rawHandle.toLowerCase()
+      const result = await this.authenticateUser(payload);
+      if (!result.ok) {
+        ws.send(
+          JSON.stringify({
+            event: 'auth:error',
+            payload: { message: result.message },
+          })
         );
-        if (collision) {
-          ws.send(
-            JSON.stringify({
-              event: 'auth:error',
-              payload: {
-                message: `"${formatDisplayCode(rawHandle)}" is already registered. Switch to Login to access your saved chats.`,
-              },
-            })
-          );
-          return;
-        }
-
-        const newId =
-          typeof payload.userId === 'string' && payload.userId.trim() && !this.store.users[payload.userId.trim()]
-            ? payload.userId.trim()
-            : crypto.randomUUID();
-        const name =
-          typeof payload.name === 'string' && payload.name.trim()
-            ? payload.name.trim().slice(0, 40)
-            : 'Guest';
-        const about =
-          typeof payload.about === 'string' && payload.about.trim()
-            ? payload.about.trim().slice(0, 120)
-            : 'Hey there! I am using BaatCheet.';
-        const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl : undefined;
-        const avatarColor =
-          typeof payload.avatarColor === 'string'
-            ? payload.avatarColor
-            : AVATAR_COLORS[Math.abs(newId.charCodeAt(0)) % AVATAR_COLORS.length];
-
-        user = {
-          id: newId,
-          handle: rawHandle,
-          code: formatDisplayCode(rawHandle),
-          name,
-          about,
-          avatarUrl,
-          avatarColor,
-          online: true,
-          lastSeen: Date.now(),
-          hiddenFromDirectory: !this.adminSettings.autoDiscoverable,
-          blockedUserIds: [],
-          hiddenContactIds: [],
-          hiddenConvIds: [],
-        };
-        this.pinHashes[user.id] = await hashPin(user.id, rawPin);
-        this.savePinHashes();
-        this.logActivity('user:register', `${user.name} (${user.code})`, 'Created new account');
+        return;
       }
 
-      const sessionToken =
-        mode === 'reconnect' && this.sessionTokens[user.id]
-          ? this.sessionTokens[user.id]
-          : crypto.randomUUID();
-      this.sessionTokens[user.id] = sessionToken;
-      this.saveSessionTokens();
-
-      this.store.users[user.id] = user;
-      currentUserId = user.id;
-      ws.serializeAttachment({ userId: user.id } satisfies WsAttachment);
-
-      const selfId = `self:${user.id}`;
-      let convsChanged = false;
-      if (!this.store.conversations[selfId]) {
-        this.store.conversations[selfId] = {
-          id: selfId,
-          type: 'self',
-          name: 'Saved Messages',
-          memberIds: [user.id],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        this.store.messages[selfId] = [];
-        this.saveMessages(selfId);
-        convsChanged = true;
-      }
-
-      for (const conv of this.getUserConversations(user.id)) {
-        const msgs = this.store.messages[conv.id] || [];
-        let updated = false;
-        for (const m of msgs) {
-          if (!m.deliveredTo.includes(user.id)) {
-            m.deliveredTo.push(user.id);
-            updated = true;
-            this.sendToUser(m.senderId, 'msg:status', {
-              conversationId: conv.id,
-              messageIds: [m.id],
-              deliveredBy: user.id,
-            });
-          }
-        }
-        if (updated) this.saveMessages(conv.id);
-      }
-
-      this.saveUsers();
-      if (convsChanged) this.saveConversations();
+      currentUserId = result.user.id;
+      ws.serializeAttachment({ userId: result.user.id } satisfies WsAttachment);
 
       ws.send(
         JSON.stringify({
           event: 'auth:ready',
-          payload: {
-            user,
-            sessionToken,
-            users: this.getVisibleUsersFor(user.id),
-            conversations: this.getUserConversations(user.id),
-            messagesByConv: this.getMessagesForUser(user.id),
-            calls: this.getCallsForUser(user.id),
-            statuses: this.getActiveStatuses(),
-          },
+          payload: result.readyPayload,
         })
       );
 
-      if (!user.hiddenFromDirectory) {
-        this.broadcastAll('user:updated', { user }, user.id);
+      if (result.broadcastNewOrOnline) {
+        this.broadcastAll('user:updated', { user: result.user }, result.user.id);
       }
+      this.ensureSessionSweepTimer();
+      this.enforceSingleSessionSweep();
       return;
     }
 

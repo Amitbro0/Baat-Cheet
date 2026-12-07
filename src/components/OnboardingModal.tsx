@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { Camera, Check, X, AtSign, Trash2, Lock, Eye, EyeOff, LogOut, LogIn, UserPlus } from 'lucide-react';
 import { PRESET_AVATARS, AVATAR_COLORS, getInitials } from '../utils/format';
 import { compressImageFile } from '../utils/media';
@@ -11,9 +12,11 @@ export interface OnboardingSubmitData {
   about: string;
   avatarUrl?: string;
   avatarColor: string;
+  forceLogin?: boolean;
 }
 
 interface OnboardingModalProps {
+  initialTab?: 'register' | 'login';
   initialName?: string;
   initialHandle?: string;
   initialAbout?: string;
@@ -21,6 +24,8 @@ interface OnboardingModalProps {
   initialColor?: string;
   isEdit?: boolean;
   serverError?: string | null;
+  loginConflictMessage?: string | null;
+  onClearConflict?: () => void;
   onClose?: () => void;
   onLogout?: () => void;
   onDeleteAccount?: () => void;
@@ -28,6 +33,7 @@ interface OnboardingModalProps {
 }
 
 export function OnboardingModal({
+  initialTab = 'register',
   initialName = '',
   initialHandle = '',
   initialAbout = 'Hey there! I am using BaatCheet.',
@@ -35,12 +41,14 @@ export function OnboardingModal({
   initialColor = AVATAR_COLORS[0],
   isEdit = false,
   serverError = null,
+  loginConflictMessage = null,
+  onClearConflict,
   onClose,
   onLogout,
   onDeleteAccount,
   onSubmit,
 }: OnboardingModalProps) {
-  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
+  const [authTab, setAuthTab] = useState<'register' | 'login'>(initialTab);
   const [name, setName] = useState(initialName);
   const [handle, setHandle] = useState(initialHandle);
   const [pin, setPin] = useState('');
@@ -100,6 +108,7 @@ export function OnboardingModal({
         about: about.trim() || 'Hey there! I am using BaatCheet.',
         avatarUrl,
         avatarColor,
+        forceLogin: Boolean(loginConflictMessage),
       });
       return;
     }
@@ -362,6 +371,42 @@ export function OnboardingModal({
             <p className="text-xs text-red-600 dark:text-red-400 font-medium">{error}</p>
           )}
 
+          {loginConflictMessage && !isEdit && authTab === 'login' && (
+            <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-500/30 space-y-2.5">
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-300 leading-relaxed">
+                ⚠️ {loginConflictMessage}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => onClearConflict?.()}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanHandle = handle.trim().replace(/^@+/, '').replace(/\s+/g, '');
+                    onSubmit({
+                      mode: 'login',
+                      name: name.trim(),
+                      handle: cleanHandle,
+                      pin: pin.trim(),
+                      about: about.trim() || 'Hey there! I am using BaatCheet.',
+                      avatarUrl,
+                      avatarColor,
+                      forceLogin: true,
+                    });
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+                >
+                  Continue & Logout Other Device
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
             {isEdit && (
               <div className="flex items-center gap-1.5">
@@ -418,16 +463,18 @@ export function OnboardingModal({
                   Cancel
                 </button>
               )}
-              <button
-                type="submit"
-                className="px-6 py-2.5 rounded-xl bg-[#00A884] hover:bg-[#008f6f] text-white text-sm font-semibold transition-colors shadow-xs"
-              >
-                {isEdit ? 'Save Profile' : authTab === 'login' ? 'Login & Restore Chats' : 'Create Account'}
-              </button>
+              {!(loginConflictMessage && !isEdit && authTab === 'login') && (
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-[#00A884] hover:bg-[#008f6f] text-white text-sm font-semibold transition-colors shadow-xs"
+                >
+                  {isEdit ? 'Save Profile' : authTab === 'login' ? 'Login & Restore Chats' : 'Create Account'}
+                </button>
+              )}
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
