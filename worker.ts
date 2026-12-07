@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   CallRecord,
   StatusPost,
+  DeviceSession,
 } from './src/types.ts';
 
 export interface Env {
@@ -37,6 +38,8 @@ interface StoreData {
 
 interface WsAttachment {
   userId: string | null;
+  deviceId?: string;
+  deviceName?: string;
 }
 
 const AVATAR_COLORS = [
@@ -98,6 +101,7 @@ export class BaatCheetHub extends DurableObject<Env> {
   };
   private pinHashes: Record<string, string> = {};
   private sessionTokens: Record<string, string> = {};
+  private deviceSessions: Record<string, DeviceSession[]> = {};
   private adminTokens: Record<string, number> = {};
   private adminSettings: AdminSettings = {
     autoDiscoverable: true,
@@ -155,6 +159,7 @@ export class BaatCheetHub extends DurableObject<Env> {
     this.activeCalls = new Map(activeCallList.map((c) => [c.id, c]));
     this.pinHashes = loadKey<Record<string, string>>('pinHashes', {});
     this.sessionTokens = loadKey<Record<string, string>>('sessionTokens', {});
+    this.deviceSessions = loadKey<Record<string, DeviceSession[]>>('deviceSessions', {});
     this.adminTokens = loadKey<Record<string, number>>('adminTokens', {});
     this.adminSettings = loadKey<AdminSettings>('adminSettings', {
       autoDiscoverable: true,
@@ -213,6 +218,54 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   private saveSessionTokens() {
     this.saveKey('sessionTokens', this.sessionTokens);
+  }
+
+  private saveDeviceSessions() {
+    this.saveKey('deviceSessions', this.deviceSessions);
+  }
+
+  private getWsAttachment(ws: WebSocket): WsAttachment {
+    return (ws.deserializeAttachment() as WsAttachment | null) || { userId: null };
+  }
+
+  private getDevicesForUser(userId: string): DeviceSession[] {
+    const liveIds = new Set<string>();
+    for (const sock of this.ctx.getWebSockets()) {
+      if (sock.readyState !== WebSocket.OPEN) continue;
+      const att = this.getWsAttachment(sock);
+      if (att.userId === userId && att.deviceId) {
+        liveIds.add(att.deviceId);
+      }
+    }
+    const list = this.deviceSessions[userId] || [];
+    return list
+      .map((d) => ({ ...d, online: liveIds.has(d.id) }))
+      .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  }
+
+  private upsertDeviceSession(userId: string, deviceId: string, deviceName: string, online: boolean) {
+    const list = this.deviceSessions[userId] || [];
+    const now = Date.now();
+    const idx = list.findIndex((d) => d.id === deviceId);
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        deviceName: deviceName || list[idx].deviceName,
+        online,
+        lastActiveAt: now,
+      };
+    } else {
+      list.unshift({
+        id: deviceId,
+        deviceName: deviceName || 'Unknown Device',
+        online,
+        loginAt: now,
+        lastActiveAt: now,
+      });
+      if (list.length > 15) list.length = 15;
+    }
+    this.deviceSessions[userId] = list;
+    this.saveDeviceSessions();
   }
 
   private saveAdminTokens() {
@@ -575,9 +628,12 @@ export class BaatCheetHub extends DurableObject<Env> {
         ok: true;
         user: UserProfile;
         sessionToken: string;
+        deviceId: string;
+        deviceName: string;
         readyPayload: {
           user: UserProfile;
           sessionToken: string;
+          devices: DeviceSession[];
           users: UserProfile[];
           conversations: Conversation[];
           messagesByConv: Record<string, ChatMessage[]>;
@@ -586,7 +642,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         };
         broadcastNewOrOnline: boolean;
       }
-    | { ok: false; message: string; status: number; code?: string }
+    | { ok: false; message: string; status: number; code?: string; activeDeviceName?: string }
   > {
     try {
       const mode =
@@ -641,52 +697,77 @@ export class BaatCheetHub extends DurableObject<Env> {
           };
         }
 
-        const activeElsewhere = this.isUserOnline(found.id);
+        const incomingDeviceId =
+          typeof payload.deviceId === 'string' && payload.deviceId.trim()
+            ? payload.deviceId.trim()
+            : crypto.randomUUID();
+        const incomingDeviceName =
+          typeof payload.deviceName === 'string' && payload.deviceName.trim()
+            ? payload.deviceName.trim().slice(0, 60)
+            : 'Web Browser';
+
+        const otherSockets = this.ctx.getWebSockets().filter((sock) => {
+          if (sock.readyState !== WebSocket.OPEN) return false;
+          const att = this.getWsAttachment(sock);
+          return att.userId === found.id && att.deviceId !== incomingDeviceId;
+        });
+
         const forceLogin = Boolean(payload.forceLogin);
-        if (activeElsewhere && !forceLogin) {
+        if (otherSockets.length > 0 && !forceLogin) {
+          const activeNames = Array.from(
+            new Set(otherSockets.map((s) => this.getWsAttachment(s).deviceName || 'Another Device'))
+          );
+          const activeDeviceName = activeNames.join(', ');
           this.sendToUser(found.id, 'auth:login-attempt', {
             time: Date.now(),
+            deviceName: incomingDeviceName,
           });
           this.logActivity(
             'user:login-blocked',
             `${found.name} (${found.code})`,
-            'Blocked login attempt while active on another device'
+            `Blocked login attempt from ${incomingDeviceName} (active on ${activeDeviceName})`
           );
           return {
             ok: false,
             code: 'ACTIVE_ON_OTHER_DEVICE',
-            message:
-              'This ID is already active on another device. Continue to log out the other device and log in here.',
+            activeDeviceName,
+            message: `This ID is currently active on "${activeDeviceName}". Tap Force Login to log out that device and log in here.`,
             status: 409,
           };
         }
 
-        if (activeElsewhere && forceLogin) {
-          for (const sock of this.ctx.getWebSockets()) {
-            if (this.getWsUserId(sock) === found.id) {
-              try {
-                if (sock.readyState === WebSocket.OPEN) {
-                  sock.send(
-                    JSON.stringify({
-                      event: 'auth:force-logout',
-                      payload: {
-                        message:
-                          'You were logged out because this ID was logged in on another device. Your chats remain saved.',
-                      },
-                    })
-                  );
-                }
-                sock.serializeAttachment({ userId: null } satisfies WsAttachment);
-                sock.close(4001, 'Logged in on another device');
-              } catch {
-                // Ignore closed socket
+        if (otherSockets.length > 0 && forceLogin) {
+          const kickedIds = new Set<string>();
+          for (const sock of otherSockets) {
+            const att = this.getWsAttachment(sock);
+            if (att.deviceId) kickedIds.add(att.deviceId);
+            try {
+              if (sock.readyState === WebSocket.OPEN) {
+                sock.send(
+                  JSON.stringify({
+                    event: 'auth:force-logout',
+                    payload: {
+                      message: `You were logged out because this ID was logged in on "${incomingDeviceName}". Your chats remain saved.`,
+                    },
+                  })
+                );
               }
+              sock.serializeAttachment({ userId: null } satisfies WsAttachment);
+              sock.close(4001, 'Logged in on another device');
+            } catch {
+              // Ignore closed socket
             }
+          }
+          if (this.deviceSessions[found.id]) {
+            this.deviceSessions[found.id] = this.deviceSessions[found.id].filter(
+              (d) => !kickedIds.has(d.id)
+            );
+            this.saveDeviceSessions();
           }
           this.logActivity(
             'user:force-logout',
             `${found.name} (${found.code})`,
-            'Logged out previous device on new device login'
+            `Force-logged out other device(s) from ${incomingDeviceName}`
           );
         }
 
@@ -803,6 +884,16 @@ export class BaatCheetHub extends DurableObject<Env> {
       this.sessionTokens[user.id] = sessionToken;
       this.saveSessionTokens();
 
+      const deviceId =
+        typeof payload.deviceId === 'string' && payload.deviceId.trim()
+          ? payload.deviceId.trim()
+          : crypto.randomUUID();
+      const deviceName =
+        typeof payload.deviceName === 'string' && payload.deviceName.trim()
+          ? payload.deviceName.trim().slice(0, 60)
+          : 'Web Browser';
+      this.upsertDeviceSession(user.id, deviceId, deviceName, true);
+
       this.store.users[user.id] = user;
 
       const selfId = `self:${user.id}`;
@@ -845,9 +936,12 @@ export class BaatCheetHub extends DurableObject<Env> {
         ok: true,
         user,
         sessionToken,
+        deviceId,
+        deviceName,
         readyPayload: {
           user,
           sessionToken,
+          devices: this.getDevicesForUser(user.id),
           users: this.getVisibleUsersFor(user.id),
           conversations: this.getUserConversations(user.id),
           messagesByConv: this.getMessagesForUser(user.id),
@@ -1131,14 +1225,22 @@ export class BaatCheetHub extends DurableObject<Env> {
         ws.send(
           JSON.stringify({
             event: 'auth:error',
-            payload: { message: result.message },
+            payload: {
+              message: result.message,
+              code: result.code,
+              activeDeviceName: result.activeDeviceName,
+            },
           })
         );
         return;
       }
 
       currentUserId = result.user.id;
-      ws.serializeAttachment({ userId: result.user.id } satisfies WsAttachment);
+      ws.serializeAttachment({
+        userId: result.user.id,
+        deviceId: result.deviceId,
+        deviceName: result.deviceName,
+      } satisfies WsAttachment);
 
       ws.send(
         JSON.stringify({
@@ -1147,17 +1249,79 @@ export class BaatCheetHub extends DurableObject<Env> {
         })
       );
 
+      this.sendToUser(result.user.id, 'devices:updated', {
+        devices: this.getDevicesForUser(result.user.id),
+      });
+
       if (result.broadcastNewOrOnline) {
         this.broadcastAll('user:updated', { user: result.user }, result.user.id);
       }
-      this.ensureSessionSweepTimer();
-      this.enforceSingleSessionSweep();
       return;
     }
 
     if (!currentUserId) return;
     const me = this.store.users[currentUserId];
     if (!me) return;
+
+    if (event === 'devices:list') {
+      ws.send(
+        JSON.stringify({
+          event: 'devices:updated',
+          payload: { devices: this.getDevicesForUser(currentUserId) },
+        })
+      );
+      return;
+    }
+
+    if (event === 'devices:logout') {
+      const targetDeviceId = String(payload.deviceId || '');
+      const currentAtt = this.getWsAttachment(ws);
+      if (!targetDeviceId) return;
+
+      for (const sock of this.ctx.getWebSockets()) {
+        const att = this.getWsAttachment(sock);
+        if (att.userId !== currentUserId) continue;
+        const shouldKick =
+          targetDeviceId === 'others'
+            ? att.deviceId !== currentAtt.deviceId
+            : att.deviceId === targetDeviceId;
+        if (!shouldKick) continue;
+
+        try {
+          if (sock.readyState === WebSocket.OPEN) {
+            sock.send(
+              JSON.stringify({
+                event: 'auth:force-logout',
+                payload: {
+                  message: 'You were logged out from Linked Devices in Settings.',
+                },
+              })
+            );
+          }
+          sock.serializeAttachment({ userId: null } satisfies WsAttachment);
+          sock.close(4001, 'Logged out remotely');
+        } catch {
+          // Ignore
+        }
+      }
+
+      const existingList = this.deviceSessions[currentUserId] || [];
+      if (targetDeviceId === 'others') {
+        this.deviceSessions[currentUserId] = existingList.filter(
+          (d) => d.id === currentAtt.deviceId
+        );
+      } else {
+        this.deviceSessions[currentUserId] = existingList.filter(
+          (d) => d.id !== targetDeviceId
+        );
+      }
+      this.saveDeviceSessions();
+
+      this.sendToUser(currentUserId, 'devices:updated', {
+        devices: this.getDevicesForUser(currentUserId),
+      });
+      return;
+    }
 
     if (event === 'profile:update') {
       if (typeof payload.handle === 'string') {
@@ -2096,9 +2260,22 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   private handleDisconnect(ws: WebSocket) {
     this.ensureInit();
-    const userId = this.getWsUserId(ws);
+    const att = this.getWsAttachment(ws);
+    const userId = att.userId;
     if (!userId) return;
     ws.serializeAttachment({ userId: null } satisfies WsAttachment);
+
+    if (att.deviceId && this.deviceSessions[userId]) {
+      const target = this.deviceSessions[userId].find((d) => d.id === att.deviceId);
+      if (target) {
+        target.online = false;
+        target.lastActiveAt = Date.now();
+        this.saveDeviceSessions();
+      }
+      this.sendToUser(userId, 'devices:updated', {
+        devices: this.getDevicesForUser(userId),
+      });
+    }
 
     if (!this.isUserOnline(userId)) {
       const user = this.store.users[userId];

@@ -145,6 +145,14 @@ export interface StatusPost {
   expiresAt: number;
 }
 
+export interface DeviceSession {
+  id: string;
+  deviceName: string;
+  online: boolean;
+  loginAt: number;
+  lastActiveAt: number;
+}
+
 export interface PeerMediaState {
   audioMuted: boolean;
   videoOff: boolean;

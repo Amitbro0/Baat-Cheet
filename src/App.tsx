@@ -3,6 +3,7 @@ import type {
   CallRecord,
   ChatMessage,
   Conversation,
+  DeviceSession,
   LocationData,
   PeerMediaState,
   PollData,
@@ -45,10 +46,56 @@ const ICE_SERVERS: RTCConfiguration = {
 
 const PROFILE_KEY = 'baatcheet_profile_v1';
 const THEME_KEY = 'baatcheet_theme_v1';
+const DEVICE_ID_KEY = 'baatcheet_device_id_v1';
+
+function getOrCreateDeviceId(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+function getDeviceName(): string {
+  try {
+    const ua = navigator.userAgent || '';
+    const isCapacitor = Boolean((window as unknown as { Capacitor?: unknown }).Capacitor);
+    const os = /Android/i.test(ua)
+      ? 'Android'
+      : /iPhone|iPad|iPod/i.test(ua)
+      ? 'iPhone'
+      : /Windows/i.test(ua)
+      ? 'Windows'
+      : /Mac/i.test(ua)
+      ? 'Mac'
+      : 'Device';
+    if (isCapacitor) return `BaatCheet ${os} App`;
+    const browser = /Edg/i.test(ua)
+      ? 'Edge'
+      : /Chrome/i.test(ua)
+      ? 'Chrome'
+      : /Safari/i.test(ua)
+      ? 'Safari'
+      : /Firefox/i.test(ua)
+      ? 'Firefox'
+      : 'Browser';
+    return `${os} ${browser}`;
+  } catch {
+    return 'Web Browser';
+  }
+}
 
 interface SavedProfile {
   userId?: string;
   sessionToken?: string;
+  deviceId?: string;
+  deviceName?: string;
+  forceLogin?: boolean;
   mode?: 'register' | 'login' | 'reconnect';
   pin?: string;
   name: string;
@@ -219,6 +266,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<SidebarTab>('chats');
   const [showProfileEdit, setShowProfileEdit] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [loginConflictMessage, setLoginConflictMessage] = useState<string | null>(null);
+  const [devices, setDevices] = useState<DeviceSession[]>([]);
+  const currentDeviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const currentDeviceName = useMemo(() => getDeviceName(), []);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [removingContact, setRemovingContact] = useState<UserProfile | null>(null);
   const [showNewGroup, setShowNewGroup] = useState(false);
@@ -635,7 +686,11 @@ export default function App() {
         ws.send(
           JSON.stringify({
             event: 'auth:register',
-            payload: savedProfile,
+            payload: {
+              ...savedProfile,
+              deviceId: savedProfile?.deviceId || currentDeviceId,
+              deviceName: savedProfile?.deviceName || currentDeviceName,
+            },
           })
         );
       };
@@ -663,12 +718,14 @@ export default function App() {
 
           setWsStatus('connected');
           setAuthError(null);
+          setLoginConflictMessage(null);
           setCurrentUser(user);
           setUsersMap(uMap);
           setConversations(convs);
           setMessagesByConv(msgsMap);
           setCalls(callHistory);
           setStatuses(activeStatuses);
+          setDevices((payload.devices as DeviceSession[]) || []);
           saveCachedSnapshot(initialParams.isNewSession, {
             user,
             usersMap: uMap,
@@ -680,6 +737,8 @@ export default function App() {
           const nextSaved: SavedProfile = {
             userId: user.id,
             sessionToken,
+            deviceId: currentDeviceId,
+            deviceName: currentDeviceName,
             mode: 'reconnect',
             name: user.name,
             handle: user.handle,
@@ -705,11 +764,44 @@ export default function App() {
         }
 
         if (evt === 'auth:error') {
+          const code = String(payload.code || '');
+          const msg = String(payload.message || 'Could not register ID. Please try another.');
+          if (code === 'ACTIVE_ON_OTHER_DEVICE') {
+            setLoginConflictMessage(msg);
+            setAuthError(null);
+            setSavedProfile(null);
+            setCurrentUser(null);
+            return;
+          }
           clearStoredProfile(initialParams.isNewSession);
           clearCachedSnapshot();
-          setAuthError(String(payload.message || 'Could not register ID. Please try another.'));
+          setLoginConflictMessage(null);
+          setAuthError(msg);
           setSavedProfile(null);
           setCurrentUser(null);
+          return;
+        }
+
+        if (evt === 'auth:force-logout') {
+          unmounted = true;
+          clearStoredProfile(initialParams.isNewSession);
+          clearCachedSnapshot();
+          cleanupCall();
+          setLoginConflictMessage(null);
+          setAuthError(String(payload.message || 'You were logged out because this ID logged in elsewhere.'));
+          setSavedProfile(null);
+          setCurrentUser(null);
+          setActiveConvId(null);
+          setShowProfileEdit(false);
+          setConversations([]);
+          setMessagesByConv({});
+          setUsersMap({});
+          setDevices([]);
+          return;
+        }
+
+        if (evt === 'devices:updated') {
+          setDevices((payload.devices as DeviceSession[]) || []);
           return;
         }
 
@@ -1177,12 +1269,12 @@ export default function App() {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (connectTimeout !== null) {
           clearTimeout(connectTimeout);
           connectTimeout = null;
         }
-        if (unmounted) return;
+        if (unmounted || ev.code === 4001) return;
         setWsStatus('reconnecting');
         const delay = retryDelay;
         retryDelay = Math.min(3000, Math.round(retryDelay * 1.8));
@@ -1225,6 +1317,9 @@ export default function App() {
 
     const profile: SavedProfile = {
       userId: data.mode === 'register' ? crypto.randomUUID() : undefined,
+      deviceId: currentDeviceId,
+      deviceName: currentDeviceName,
+      forceLogin: Boolean(data.forceLogin),
       mode: data.mode === 'login' ? 'login' : 'register',
       pin: data.pin,
       name: data.name,
@@ -1235,6 +1330,7 @@ export default function App() {
     };
     setOnboardingDraft(profile);
     setAuthError(null);
+    setLoginConflictMessage(null);
     setSavedProfile(profile);
   };
 
@@ -2008,6 +2104,7 @@ export default function App() {
             initialAvatarUrl={onboardingDraft?.avatarUrl}
             initialColor={onboardingDraft?.avatarColor || AVATAR_COLORS[0]}
             serverError={authError}
+            loginConflictMessage={loginConflictMessage}
             onSubmit={handleOnboardingSubmit}
           />
         ) : (
@@ -2070,6 +2167,12 @@ export default function App() {
           onUnblockUser={(targetUserId) => {
             sendWs('user:toggle-block', { targetUserId });
             showToast('Contact unblocked');
+          }}
+          devices={devices}
+          currentDeviceId={currentDeviceId}
+          onLogoutDevice={(targetDeviceId) => {
+            sendWs('devices:logout', { deviceId: targetDeviceId });
+            showToast(targetDeviceId === 'others' ? 'Logged out other devices' : 'Device logged out');
           }}
           canInstallApp={Boolean(installPromptEvent)}
           onInstallApp={async () => {

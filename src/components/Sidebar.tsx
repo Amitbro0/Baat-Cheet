@@ -43,8 +43,10 @@ import {
   ChevronRight,
   Building2,
   PlusSquare,
+  Smartphone,
+  LogOut,
 } from 'lucide-react';
-import type { CallRecord, ChatMessage, Conversation, StatusPost, UserProfile } from '../types';
+import type { CallRecord, ChatMessage, Conversation, DeviceSession, StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
 import { formatCallDuration, formatLastSeen, formatListTime, formatMessageTime } from '../utils/format';
 
@@ -79,6 +81,9 @@ interface SidebarProps {
   onRequestRemoveContact: (contact: UserProfile) => void;
   onDeleteChat: (convId: string) => void;
   onUnblockUser?: (userId: string) => void;
+  devices?: DeviceSession[];
+  currentDeviceId?: string;
+  onLogoutDevice?: (deviceId: string) => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
 }
@@ -112,6 +117,9 @@ export function Sidebar({
   onRequestRemoveContact,
   onDeleteChat,
   onUnblockUser,
+  devices = [],
+  currentDeviceId,
+  onLogoutDevice,
   canInstallApp,
   onInstallApp,
 }: SidebarProps) {
@@ -1302,6 +1310,78 @@ export function Sidebar({
                     </p>
                   </div>
                 </button>
+
+                {/* Linked Devices Section */}
+                <div className="px-4 py-3 bg-[#F7F8FA] dark:bg-[#182229] space-y-2 border-y border-black/5 dark:border-white/5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 text-[#008069] dark:text-[#25D366]" />
+                      <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                        Linked Devices ({devices.length || 1})
+                      </p>
+                    </div>
+                    {devices.filter((d) => d.id !== currentDeviceId).length > 0 && onLogoutDevice && (
+                      <button
+                        type="button"
+                        onClick={() => onLogoutDevice('others')}
+                        className="text-[11px] font-semibold text-red-600 dark:text-red-400 hover:underline"
+                      >
+                        Logout others
+                      </button>
+                    )}
+                  </div>
+                  {devices.length === 0 ? (
+                    <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      This device is currently active.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {devices.map((dev) => {
+                        const isThis = dev.id === currentDeviceId;
+                        return (
+                          <div
+                            key={dev.id}
+                            className="flex items-center justify-between gap-2 bg-white dark:bg-[#202C33] px-3 py-2 rounded-xl border border-black/5 dark:border-white/5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
+                                    dev.online ? 'bg-[#25D366]' : 'bg-[#8696A0]'
+                                  }`}
+                                />
+                                <p className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                  {dev.deviceName}
+                                </p>
+                                {isThis && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] font-semibold shrink-0">
+                                    This device
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-[#667781] dark:text-[#8696A0] mt-0.5">
+                                {dev.online
+                                  ? 'Active now'
+                                  : `Last active ${formatLastSeen(dev.lastActiveAt)}`}
+                              </p>
+                            </div>
+                            {!isThis && onLogoutDevice && (
+                              <button
+                                type="button"
+                                onClick={() => onLogoutDevice(dev.id)}
+                                className="px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                                title="Log out this device"
+                              >
+                                <LogOut className="w-3 h-3" />
+                                <span>Logout</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
