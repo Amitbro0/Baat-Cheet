@@ -111,12 +111,45 @@ export function stopRingtone() {
   }
 }
 
+let bellAudio: HTMLAudioElement | null = null;
+
+function getBellAudio(): HTMLAudioElement | null {
+  try {
+    if (!bellAudio && typeof Audio !== 'undefined') {
+      bellAudio = new Audio('/bell-sound.mp3');
+      bellAudio.preload = 'auto';
+    }
+    return bellAudio;
+  } catch {
+    return null;
+  }
+}
+
 export function playBellAlert() {
+  const audio = getBellAudio();
+  if (audio) {
+    try {
+      audio.currentTime = 0;
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          playFallbackBellChime();
+        });
+      }
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  playFallbackBellChime();
+}
+
+function playFallbackBellChime() {
   const ctx = getAudioCtx();
   if (!ctx) return;
   try {
     const now = ctx.currentTime;
-    // Crisp double-bell chime so the user notices someone is calling them online
+    // Fallback double-bell chime if MP3 autoplay is blocked
     [880, 1174.66, 880, 1174.66].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();

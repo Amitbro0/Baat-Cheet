@@ -1,9 +1,9 @@
-const CACHE_NAME = 'baatcheet-shell-v4';
+const CACHE_NAME = 'baatcheet-shell-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/icon.svg', '/manifest.webmanifest']))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/icon.svg', '/manifest.webmanifest', '/bell-sound.mp3']))
   );
 });
 
@@ -55,6 +55,7 @@ self.addEventListener('push', (event) => {
     body,
     icon: '/icon.svg',
     badge: '/icon.svg',
+    sound: isCall ? undefined : '/bell-sound.mp3',
     tag,
     renotify: true,
     requireInteraction: true,
