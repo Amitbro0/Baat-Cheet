@@ -1674,9 +1674,11 @@ export function ChatWindow({
                   <button
                     key={emoji}
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
                     onClick={() => {
                       setText((prev) => prev + emoji);
-                      inputRef.current?.focus();
+                      inputRef.current?.focus({ preventScroll: true });
                     }}
                     className="w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-lg transition-transform hover:scale-110"
                   >
@@ -1804,9 +1806,12 @@ export function ChatWindow({
                 <div className="flex items-center gap-0.5 shrink-0 pb-0.5">
                   <button
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
                     onClick={() => {
                       setShowAttachMenu(false);
                       setShowEmoji((v) => !v);
+                      inputRef.current?.focus({ preventScroll: true });
                     }}
                     aria-label="Insert emoji"
                     className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors ${
@@ -1819,9 +1824,12 @@ export function ChatWindow({
                   </button>
                   <button
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
                     onClick={() => {
                       setShowEmoji(false);
                       setShowAttachMenu((v) => !v);
+                      inputRef.current?.focus({ preventScroll: true });
                     }}
                     aria-label="Attach media, poll, location or document"
                     title="Attach"
@@ -1879,7 +1887,12 @@ export function ChatWindow({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSendMode('normal')}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setSendMode('normal');
+                          inputRef.current?.focus({ preventScroll: true });
+                        }}
                         className="text-[10px] text-[#667781] hover:text-[#111B21] dark:hover:text-white px-1.5 shrink-0"
                       >
                         Cancel
@@ -1912,7 +1925,12 @@ export function ChatWindow({
                       <div className="flex items-center shrink-0">
                         <button
                           type="button"
-                          onClick={() => setSendMode((m) => (m === 'scratch' ? 'normal' : 'scratch'))}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onPointerDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setSendMode((m) => (m === 'scratch' ? 'normal' : 'scratch'));
+                            inputRef.current?.focus({ preventScroll: true });
+                          }}
                           aria-label="Secret Scratch Note"
                           title="Send Secret Scratch Note"
                           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
@@ -1925,7 +1943,12 @@ export function ChatWindow({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSendMode((m) => (m === 'whisper' ? 'normal' : 'whisper'))}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onPointerDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setSendMode((m) => (m === 'whisper' ? 'normal' : 'whisper'));
+                            inputRef.current?.focus({ preventScroll: true });
+                          }}
                           aria-label="Whisper Mode"
                           title="Whisper Mode (Silent + 30s auto-vanish)"
                           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
@@ -1938,6 +1961,8 @@ export function ChatWindow({
                         </button>
                         <button
                           type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onPointerDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setShowAttachMenu(false);
                             setShowEmoji(false);
