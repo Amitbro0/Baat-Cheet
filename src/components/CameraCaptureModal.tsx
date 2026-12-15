@@ -131,19 +131,18 @@ export function CameraCaptureModal({
   const handleStartVideoRecord = () => {
     if (!streamRef.current) return;
     try {
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-        ? 'video/webm;codecs=vp8,opus'
-        : 'video/webm';
-      const recorder = new MediaRecorder(streamRef.current, {
-        mimeType,
-        videoBitsPerSecond: 320_000,
-      });
+      const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find((t) =>
+        MediaRecorder.isTypeSupported(t)
+      );
+      const recorder = mimeType
+        ? new MediaRecorder(streamRef.current, { mimeType, videoBitsPerSecond: 320_000 })
+        : new MediaRecorder(streamRef.current, { videoBitsPerSecond: 320_000 });
       chunksRef.current = [];
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'video/webm' });
         if (blob.size > 680 * 1024) {
           setCamError('Video is too large for live relay. Please record a shorter clip (under 15s).');
           return;

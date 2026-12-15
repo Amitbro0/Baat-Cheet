@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baatcheet-shell-v6';
+const CACHE_NAME = 'baatcheet-shell-v7';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -45,12 +45,15 @@ self.addEventListener('push', (event) => {
   }
 
   const isCall = data.type === 'call';
+  const isNudge = data.type === 'nudge';
   // Privacy-first: never expose sender name, caller, or message text on lockscreen notifications
   const title = 'BaatCheet';
   const body = 'Tap to open';
   const tag = isCall
     ? `baatcheet-call-${data.callId || 'live'}`
-    : `baatcheet-nudge-${data.senderId || 'ping'}`;
+    : isNudge
+    ? `baatcheet-nudge-${data.senderId || 'ping'}`
+    : `baatcheet-msg-${data.conversationId || 'chat'}`;
 
   const options = {
     body,

@@ -22,6 +22,7 @@ import {
   Image as ImageIcon,
   FileText,
   Pin,
+  Bell,
   BellOff,
   CircleDot,
   Plus,
@@ -88,6 +89,8 @@ interface SidebarProps {
   onLogoutDevice?: (deviceId: string) => void;
   bellSoundEnabled?: boolean;
   onToggleBellSound?: () => void;
+  notifPermission?: NotificationPermission | 'unsupported';
+  onEnableNotifications?: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
 }
@@ -126,6 +129,8 @@ export function Sidebar({
   onLogoutDevice,
   bellSoundEnabled = true,
   onToggleBellSound,
+  notifPermission = 'default',
+  onEnableNotifications,
   canInstallApp,
   onInstallApp,
 }: SidebarProps) {
@@ -1418,6 +1423,43 @@ export function Sidebar({
                       }`}
                     >
                       {bellSoundEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                )}
+
+                {onEnableNotifications && (
+                  <button
+                    type="button"
+                    onClick={onEnableNotifications}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left"
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <Bell
+                        className={`w-5 h-5 shrink-0 ${
+                          notifPermission === 'granted' ? 'text-[#00A884]' : 'text-amber-500'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          Push Notifications
+                        </p>
+                        <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                          {notifPermission === 'granted'
+                            ? 'Active (tap to send test alert)'
+                            : notifPermission === 'denied'
+                            ? 'Blocked in browser settings'
+                            : 'Tap to enable offline call & bell alerts'}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                        notifPermission === 'granted'
+                          ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                      }`}
+                    >
+                      {notifPermission === 'granted' ? 'Test' : 'Enable'}
                     </span>
                   </button>
                 )}

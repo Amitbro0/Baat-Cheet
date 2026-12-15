@@ -63,12 +63,13 @@ const PROFILE_KEY = 'baatcheet_profile_v1';
 const THEME_KEY = 'baatcheet_theme_v1';
 const DEVICE_ID_KEY = 'baatcheet_device_id_v1';
 
-function getOrCreateDeviceId(): string {
+function getOrCreateDeviceId(isNewSession = false): string {
   try {
-    let id = localStorage.getItem(DEVICE_ID_KEY);
+    const storage = isNewSession ? sessionStorage : localStorage;
+    let id = storage.getItem(DEVICE_ID_KEY);
     if (!id) {
       id = crypto.randomUUID();
-      localStorage.setItem(DEVICE_ID_KEY, id);
+      storage.setItem(DEVICE_ID_KEY, id);
     }
     return id;
   } catch {
@@ -290,6 +291,13 @@ export default function App() {
   });
   const [requestingPermissions, setRequestingPermissions] = useState(false);
   const [bellSoundEnabled, setBellSoundEnabled] = useState<boolean>(() => isBellSoundEnabled());
+  const [mediaPermPrompted, setMediaPermPrompted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('baatcheet_permissions_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const pendingUrlCallActionRef = useRef<{ callId: string; action: string } | null>(
     initialParams.incomingCall && initialParams.callAction
       ? { callId: initialParams.incomingCall, action: initialParams.callAction }
@@ -305,7 +313,10 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [loginConflictMessage, setLoginConflictMessage] = useState<string | null>(null);
   const [devices, setDevices] = useState<DeviceSession[]>([]);
-  const currentDeviceId = useMemo(() => getOrCreateDeviceId(), []);
+  const currentDeviceId = useMemo(
+    () => getOrCreateDeviceId(initialParams.isNewSession),
+    [initialParams.isNewSession]
+  );
   const currentDeviceName = useMemo(() => getDeviceName(), []);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [removingContact, setRemovingContact] = useState<UserProfile | null>(null);
@@ -709,7 +720,20 @@ export default function App() {
           deviceId: savedProfile.deviceId || currentDeviceId,
         }),
       })
-        .then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null))
+        .then(async (r) => {
+          if (r.status === 401) {
+            const errBody = (await r.json().catch(() => null)) as { code?: string; message?: string } | null;
+            if (errBody?.code === 'LOGGED_IN_ELSEWHERE') {
+              clearStoredProfile(initialParams.isNewSession);
+              clearCachedSnapshot();
+              setAuthError(errBody.message || 'You were logged out because this ID logged in on another device.');
+              setSavedProfile(null);
+              setCurrentUser(null);
+            }
+            return null;
+          }
+          return r.ok ? (r.json() as Promise<Record<string, unknown>>) : null;
+        })
         .then((payload: Record<string, unknown> | null) => {
           if (unmounted || wsSynced || !payload || !payload.ok) return;
           const user = payload.user as UserProfile;
@@ -901,7 +925,20 @@ export default function App() {
                 deviceId: currentDeviceId,
               }),
             })
-              .then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null))
+              .then(async (r) => {
+          if (r.status === 401) {
+            const errBody = (await r.json().catch(() => null)) as { code?: string; message?: string } | null;
+            if (errBody?.code === 'LOGGED_IN_ELSEWHERE') {
+              clearStoredProfile(initialParams.isNewSession);
+              clearCachedSnapshot();
+              setAuthError(errBody.message || 'You were logged out because this ID logged in on another device.');
+              setSavedProfile(null);
+              setCurrentUser(null);
+            }
+            return null;
+          }
+          return r.ok ? (r.json() as Promise<Record<string, unknown>>) : null;
+        })
               .then((syncData) => {
                 if (unmounted || !syncData || !syncData.ok) return;
                 const fullMsgs = (syncData.messagesByConv as Record<string, ChatMessage[]>) || {};
@@ -1531,35 +1568,57 @@ export default function App() {
   ]);
 
   const subscribePushDevice = useCallback(
-    async (publicKey: string) => {
+    async (publicKey: string, overrideAuth?: { userId?: string; sessionToken?: string; deviceId?: string }) => {
       try {
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
         const stored = readStoredProfile(initialParams.isNewSession);
-        if (!stored?.userId || !stored?.sessionToken) return false;
+        const userId = overrideAuth?.userId || stored?.userId;
+        const sessionToken = overrideAuth?.sessionToken || stored?.sessionToken;
+        const deviceId = overrideAuth?.deviceId || stored?.deviceId || currentDeviceId;
+        if (!userId || !sessionToken) return false;
+
+        try {
+          await navigator.serviceWorker.register('/sw.js');
+        } catch {
+          // Ignore registration error if already registered
+        }
         const reg = await navigator.serviceWorker.ready;
         let sub = await reg.pushManager.getSubscription();
+        const appKeyBytes = urlBase64ToUint8Array(publicKey);
+
+        if (sub && sub.options?.applicationServerKey) {
+          const existingKey = new Uint8Array(sub.options.applicationServerKey);
+          const sameKey =
+            existingKey.length === appKeyBytes.length &&
+            existingKey.every((b, idx) => b === appKeyBytes[idx]);
+          if (!sameKey) {
+            await sub.unsubscribe().catch(() => {});
+            sub = null;
+          }
+        }
+
         if (!sub) {
           sub = await reg.pushManager.subscribe({
             userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(publicKey),
+            applicationServerKey: appKeyBytes,
           });
         }
         const json = sub.toJSON();
         if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return false;
-        await fetch('/api/push/subscribe', {
+        const res = await fetch('/api/push/subscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            userId: stored.userId,
-            sessionToken: stored.sessionToken,
-            deviceId: stored.deviceId || currentDeviceId,
+            userId,
+            sessionToken,
+            deviceId,
             subscription: {
               endpoint: json.endpoint,
               keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
             },
           }),
         });
-        return true;
+        return res.ok;
       } catch {
         return false;
       }
@@ -1575,6 +1634,50 @@ export default function App() {
       void subscribePushDevice(vapidPublicKey);
     }
   }, [currentUser, vapidPublicKey, subscribePushDevice]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    let cancelled = false;
+    async function checkNeededPermissions() {
+      let needSetup = false;
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        needSetup = true;
+      }
+      let mediaNeedsPrompt = !mediaPermPrompted;
+      if (navigator.permissions?.query) {
+        try {
+          const [cam, mic] = await Promise.all([
+            navigator.permissions.query({ name: 'camera' as PermissionName }).catch(() => null),
+            navigator.permissions.query({ name: 'microphone' as PermissionName }).catch(() => null),
+          ]);
+          if (cam?.state === 'granted' && mic?.state === 'granted') {
+            mediaNeedsPrompt = false;
+            setMediaPermPrompted(true);
+          } else if (cam?.state === 'prompt' || mic?.state === 'prompt') {
+            mediaNeedsPrompt = true;
+          }
+        } catch {
+          // Ignore Permissions API errors
+        }
+      }
+      if (mediaNeedsPrompt) needSetup = true;
+      if (cancelled) return;
+      if (needSetup && !pushDismissed) {
+        setShowPermissionsSetup(true);
+      } else if (!needSetup) {
+        setShowPermissionsSetup(false);
+        try {
+          localStorage.setItem('baatcheet_permissions_v1', '1');
+        } catch {
+          // Ignore
+        }
+      }
+    }
+    void checkNeededPermissions();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, mediaPermPrompted, pushDismissed]);
 
   const handleEnablePushNotifications = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -1595,15 +1698,14 @@ export default function App() {
         if (key) {
           const ok = await subscribePushDevice(key);
           if (ok) {
-            showToast('🔔 Offline calls & bell alerts enabled!');
+            showToast('🔔 Bell & offline push alerts enabled!');
             return true;
           }
         }
         showToast('Notifications enabled!');
         return true;
       } else {
-        setPushDismissed(true);
-        showToast('Please allow notifications in browser settings to receive offline calls.');
+        showToast('Please allow notifications in browser settings to receive offline alerts.');
         return false;
       }
     } catch {
@@ -1614,8 +1716,8 @@ export default function App() {
   const handleGrantAllPermissions = useCallback(async () => {
     setRequestingPermissions(true);
     try {
-      await handleEnablePushNotifications();
-      if (navigator.mediaDevices?.getUserMedia) {
+      // Trigger Camera & Mic directly inside the click handler BEFORE any network fetch so user activation never expires
+      if (!mediaPermPrompted && navigator.mediaDevices?.getUserMedia) {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
           stream.getTracks().forEach((t) => t.stop());
@@ -1624,10 +1726,43 @@ export default function App() {
             const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true });
             audioOnly.getTracks().forEach((t) => t.stop());
           } catch {
-            // Ignore if mic/cam denied or unavailable
+            // User denied or no camera/mic hardware
           }
         }
+        setMediaPermPrompted(true);
       }
+
+      // Now request Notifications cleanly (or re-verify if already granted)
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        let perm = Notification.permission;
+        if (perm === 'default') {
+          try {
+            perm = await Notification.requestPermission();
+            setNotifPermission(perm);
+          } catch {
+            // Browser rejected second prompt due to user activation window
+          }
+        }
+        if (perm === 'granted') {
+          let key = vapidPublicKey;
+          if (!key) {
+            const r = (await fetch('/api/push/vapid-public-key')
+              .then((res) => res.json())
+              .catch(() => null)) as { publicKey?: string } | null;
+            if (r?.publicKey) key = String(r.publicKey);
+          }
+          if (key) {
+            await subscribePushDevice(key);
+          }
+        }
+        // If browser blocked the 2nd consecutive prompt after user interacted with Cam/Mic dialog,
+        // keep Quick Setup open so 1 quick tap opens Notification permission cleanly!
+        if (Notification.permission === 'default') {
+          showToast('Tap "Allow Notifications 🔔" once more to finish!');
+          return;
+        }
+      }
+
       try {
         localStorage.setItem('baatcheet_permissions_v1', '1');
       } catch {
@@ -1635,20 +1770,24 @@ export default function App() {
       }
       setShowPermissionsSetup(false);
       setPushDismissed(true);
-      showToast('All set! Ready for calls, voice notes & Bell alerts.');
+      showToast('All set! Camera, Mic & Bell alerts ready.');
     } finally {
       setRequestingPermissions(false);
     }
-  }, [handleEnablePushNotifications, showToast]);
+  }, [mediaPermPrompted, vapidPublicKey, subscribePushDevice, showToast]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
       const msg = event.data as { type?: string; action?: string; data?: Record<string, unknown> } | null;
       if (!msg) return;
-      if (msg.type === 'PUSH_RECEIVED' && msg.data?.type === 'nudge') {
-        playBellAlert();
-        if (msg.data.conversationId) setActiveConvId(String(msg.data.conversationId));
+      if (msg.type === 'PUSH_RECEIVED') {
+        if (msg.data?.type === 'nudge') {
+          playBellAlert();
+          if (msg.data.conversationId) setActiveConvId(String(msg.data.conversationId));
+        } else if (msg.data?.type === 'message') {
+          playMessagePop();
+        }
       }
       if (msg.type === 'NOTIFICATION_ACTION' && msg.data) {
         const convId = msg.data.conversationId ? String(msg.data.conversationId) : '';
@@ -1708,15 +1847,24 @@ export default function App() {
     clearCachedSnapshot();
     cleanupCall();
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    const wsToClose = wsRef.current;
+    wsRef.current = null;
+    if (wsToClose && wsToClose.readyState === WebSocket.OPEN) {
       try {
-        wsRef.current.send(JSON.stringify({ event: 'auth:logout', payload: {} }));
+        wsToClose.send(JSON.stringify({ event: 'auth:logout', payload: {} }));
       } catch {
         // Ignore
       }
+      window.setTimeout(() => {
+        try {
+          wsToClose.close();
+        } catch {
+          // Ignore
+        }
+      }, 120);
+    } else {
+      wsToClose?.close();
     }
-    wsRef.current?.close();
-    wsRef.current = null;
     handledConnectRef.current = false;
     setSavedProfile(null);
     setOnboardingDraft(null);
@@ -2465,6 +2613,7 @@ export default function App() {
       <div className="h-[100dvh] w-full bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center animate-fade-in">
         {!savedProfile ? (
           <OnboardingModal
+            initialTab={onboardingDraft?.mode === 'login' ? 'login' : 'register'}
             initialName={onboardingDraft?.name || ''}
             initialHandle={onboardingDraft?.handle || ''}
             initialAbout={onboardingDraft?.about || 'Hey there! I am using BaatCheet.'}
@@ -2472,6 +2621,7 @@ export default function App() {
             initialColor={onboardingDraft?.avatarColor || AVATAR_COLORS[0]}
             serverError={authError}
             loginConflictMessage={loginConflictMessage}
+            onClearConflict={() => setLoginConflictMessage(null)}
             onSubmit={handleOnboardingSubmit}
           />
         ) : (
@@ -2510,7 +2660,9 @@ export default function App() {
             </div>
 
             <p className="text-xs text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed mb-3.5">
-              Allow Notifications, Microphone &amp; Camera once so voice/video calls, voice notes, and offline Bell alerts work instantly.
+              {mediaPermPrompted && notifPermission === 'default'
+                ? 'Camera & Microphone ready! Tap once below to allow Notifications & Bell alerts.'
+                : 'Allow Camera, Microphone & Notifications once so voice/video calls, voice notes, and Bell alerts work instantly.'}
             </p>
 
             <button
@@ -2519,12 +2671,26 @@ export default function App() {
               onClick={() => void handleGrantAllPermissions()}
               className="w-full py-2.5 rounded-xl bg-[#00A884] hover:bg-[#029070] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
             >
-              {requestingPermissions ? 'Setting up...' : 'Continue & Allow'}
+              {requestingPermissions
+                ? 'Setting up...'
+                : mediaPermPrompted && notifPermission === 'default'
+                ? 'Allow Notifications 🔔'
+                : 'Continue & Allow'}
             </button>
 
             <p className="mt-2.5 text-[9.5px] leading-tight text-center text-[#667781] dark:text-[#8696A0]">
               By tapping Continue, you agree to BaatCheet&apos;s Terms &amp; Conditions: permissions are used solely for real-time messaging, voice/video calls, media sharing, and push ring alerts.
             </p>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPermissionsSetup(false);
+                setPushDismissed(true);
+              }}
+              className="mt-1.5 w-full text-[10px] text-[#667781] hover:text-[#111B21] dark:hover:text-white py-1"
+            >
+              Skip for now
+            </button>
           </div>
         </div>
       )}
@@ -2585,6 +2751,29 @@ export default function App() {
             setBellSoundEnabled(next);
             persistBellSoundEnabled(next);
             showToast(next ? '🔔 Bell & alert sound ON' : '🔕 Bell & alert sound muted');
+          }}
+          notifPermission={notifPermission}
+          onEnableNotifications={() => {
+            void handleEnablePushNotifications().then(async (ok) => {
+              if (!ok) return;
+              const stored = readStoredProfile(initialParams.isNewSession);
+              if (stored?.userId && stored?.sessionToken) {
+                const res = await fetch('/api/push/test', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    userId: stored.userId,
+                    sessionToken: stored.sessionToken,
+                    deviceId: stored.deviceId || currentDeviceId,
+                  }),
+                })
+                  .then((r) => r.json() as Promise<{ ok?: boolean; sent?: number }>)
+                  .catch(() => null);
+                if (res?.ok) {
+                  showToast('Push notification verified on this device!');
+                }
+              }
+            });
           }}
           onCopyInviteLink={handleCopyInviteLink}
           onOpenSecondTab={handleOpenSecondTab}
@@ -2670,20 +2859,33 @@ export default function App() {
           }}
           onStarMessage={(messageId) => {
             if (activeConvId) {
+              const cur = (messagesByConv[activeConvId] || []).find((m) => m.id === messageId);
+              const wasStarred = cur?.starredBy?.includes(currentUser.id);
               sendWs('msg:star', { conversationId: activeConvId, messageId });
+              showToast(wasStarred ? 'Removed from Starred' : 'Message starred');
             }
           }}
           onPinMessage={(messageId) => {
             if (activeConvId) {
+              const wasPinned = activeConversation?.pinnedMessageId === messageId;
               sendWs('conv:pin-message', { conversationId: activeConvId, messageId });
+              showToast(wasPinned ? 'Message unpinned' : 'Message pinned');
             }
           }}
           onOpenForward={(msgs) => setForwardMessages(msgs)}
           onTogglePinChat={() => {
-            if (activeConvId) sendWs('conv:toggle-pin-chat', { conversationId: activeConvId });
+            if (activeConvId) {
+              const wasPinned = Boolean(activeConversation?.pinnedBy?.[currentUser.id]);
+              sendWs('conv:toggle-pin-chat', { conversationId: activeConvId });
+              showToast(wasPinned ? 'Chat unpinned' : 'Chat pinned');
+            }
           }}
           onToggleMuteChat={() => {
-            if (activeConvId) sendWs('conv:toggle-mute', { conversationId: activeConvId });
+            if (activeConvId) {
+              const wasMuted = Boolean(activeConversation?.mutedBy?.[currentUser.id]);
+              sendWs('conv:toggle-mute', { conversationId: activeConvId });
+              showToast(wasMuted ? 'Notifications unmuted' : 'Chat notifications muted');
+            }
           }}
           onClearChat={() => {
             if (activeConvId) sendWs('conv:clear', { conversationId: activeConvId });

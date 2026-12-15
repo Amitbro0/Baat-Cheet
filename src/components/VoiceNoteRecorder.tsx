@@ -31,12 +31,12 @@ export function VoiceNoteRecorder({ onCancel, onSend, onError }: VoiceNoteRecord
         }
         streamRef.current = stream;
 
-        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-          ? 'audio/webm;codecs=opus'
-          : MediaRecorder.isTypeSupported('audio/webm')
-          ? 'audio/webm'
-          : '';
-        const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) =>
+          MediaRecorder.isTypeSupported(t)
+        );
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24_000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 24_000 });
         recorderRef.current = recorder;
         chunksRef.current = [];
         startTimeRef.current = Date.now();
@@ -47,7 +47,12 @@ export function VoiceNoteRecorder({ onCancel, onSend, onError }: VoiceNoteRecord
 
         recorder.onstop = () => {
           if (cancelledRef.current) return;
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType || 'audio/webm' });
+          if (blob.size > 680 * 1024) {
+            onError('Voice note is too long for live chat. Please send shorter clips.');
+            onCancel();
+            return;
+          }
           const dur = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
           const reader = new FileReader();
           reader.onloadend = () => {

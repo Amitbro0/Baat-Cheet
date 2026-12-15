@@ -240,6 +240,7 @@ export function ChatWindow({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectMode, setSelectMode] = useState(false);
   const [deleteTargetIds, setDeleteTargetIds] = useState<string[] | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
   const listEndRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -247,6 +248,15 @@ export function ChatWindow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimeoutRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+
+  const closeAllMenus = () => {
+    setHeaderMenuOpen(false);
+    setShowEmoji(false);
+    setShowAttachMenu(false);
+    setMenuMsgId(null);
+    setReactMsgId(null);
+  };
 
   const peerUser = useMemo(() => {
     if (!conversation || conversation.type !== 'dm') return undefined;
@@ -318,7 +328,12 @@ export function ChatWindow({
     return active.filter(
       (m) =>
         (m.text || '').toLowerCase().includes(q) ||
-        (m.fileName || '').toLowerCase().includes(q)
+        (m.fileName || '').toLowerCase().includes(q) ||
+        (m.senderName || '').toLowerCase().includes(q) ||
+        (m.poll?.question || '').toLowerCase().includes(q) ||
+        (m.location?.label || '').toLowerCase().includes(q) ||
+        (m.location?.address || '').toLowerCase().includes(q) ||
+        (m.contact?.name || '').toLowerCase().includes(q)
     );
   }, [messages, searchQuery, nowTick]);
 
@@ -488,9 +503,21 @@ export function ChatWindow({
   };
 
   const scrollToMessage = (id: string) => {
-    const el = document.getElementById(`msg-${id}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const focusEl = () => {
+      const el = document.getElementById(`msg-${id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setHighlightedMsgId(id);
+        window.setTimeout(() => {
+          setHighlightedMsgId((cur) => (cur === id ? null : cur));
+        }, 1600);
+        return true;
+      }
+      return false;
+    };
+    if (!focusEl()) {
+      setVisibleLimit(Math.max(visibleLimit, filteredMessages.length + 10));
+      window.setTimeout(focusEl, 80);
     }
   };
 
@@ -558,6 +585,18 @@ export function ChatWindow({
 
   return (
     <div className="flex-1 h-full flex bg-[#EFEAE2] dark:bg-[#0B141A] relative overflow-hidden">
+      {(headerMenuOpen || showEmoji || showAttachMenu || menuMsgId) && (
+        <div
+          onMouseDown={(e) => {
+            if (showEmoji || showAttachMenu) e.preventDefault();
+          }}
+          onPointerDown={(e) => {
+            if (showEmoji || showAttachMenu) e.preventDefault();
+          }}
+          onClick={closeAllMenus}
+          className="fixed inset-0 z-20"
+        />
+      )}
       {/* Main Chat Column */}
       <div className="flex-1 h-full flex flex-col min-w-0">
         {/* Chat Header OR Multi-Select Toolbar */}
@@ -611,7 +650,7 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className="min-h-16 safe-pt px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 z-20 relative shadow-xs">
+          <header className={`min-h-16 safe-pt px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 ${headerMenuOpen ? 'z-30' : 'z-20'} relative shadow-xs`}>
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -699,6 +738,8 @@ export function ChatWindow({
               <button
                 type="button"
                 onClick={() => {
+                  setHeaderMenuOpen(false);
+                  setMenuMsgId(null);
                   setSearchOpen((v) => !v);
                   setSearchQuery('');
                 }}
@@ -714,7 +755,12 @@ export function ChatWindow({
               </button>
               <button
                 type="button"
-                onClick={() => setHeaderMenuOpen((v) => !v)}
+                onClick={() => {
+                  setShowEmoji(false);
+                  setShowAttachMenu(false);
+                  setMenuMsgId(null);
+                  setHeaderMenuOpen((v) => !v);
+                }}
                 aria-label="Chat options"
                 title="More options"
                 className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
@@ -983,7 +1029,10 @@ export function ChatWindow({
                       </div>
                       <button
                         type="button"
-                        onClick={() => onStartCall(callType)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onStartCall(callType);
+                        }}
                         className="ml-2 px-2.5 py-1 rounded-lg bg-[#00A884]/10 hover:bg-[#00A884]/20 text-[#008069] dark:text-[#25D366] font-medium transition-colors"
                       >
                         Call back
@@ -997,9 +1046,14 @@ export function ChatWindow({
             const reactionEntries = Object.entries(msg.reactions || {}).filter(
               ([, users]) => users.length > 0
             );
+            const openMenuUpward = idx >= Math.max(1, visibleArr.length - 3);
 
             return (
-              <div key={msg.id} id={`msg-${msg.id}`}>
+              <div
+                key={msg.id}
+                id={`msg-${msg.id}`}
+                className={menuMsgId === msg.id ? 'relative z-40' : 'relative'}
+              >
                 {showDateDivider && (
                   <div className="flex justify-center my-3">
                     <span className="px-3 py-1 rounded-lg bg-white/90 dark:bg-[#182229] text-[11px] font-medium text-[#54656F] dark:text-[#8696A0] shadow-xs">
@@ -1019,6 +1073,28 @@ export function ChatWindow({
                     window.setTimeout(() => {
                       setHeartBurstId((cur) => (cur === msg.id ? null : cur));
                     }, 720);
+                  }}
+                  onTouchStart={() => {
+                    if (selectMode) return;
+                    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                    longPressTimerRef.current = window.setTimeout(() => {
+                      setHeaderMenuOpen(false);
+                      setShowEmoji(false);
+                      setShowAttachMenu(false);
+                      setMenuMsgId(msg.id);
+                    }, 460);
+                  }}
+                  onTouchMove={() => {
+                    if (longPressTimerRef.current) {
+                      clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (longPressTimerRef.current) {
+                      clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
                   }}
                   className={`flex items-center gap-2 ${isMine ? 'justify-end' : 'justify-start'} ${
                     isFirstInGroup ? 'mt-2' : ''
@@ -1044,7 +1120,9 @@ export function ChatWindow({
                   )}
 
                   <div
-                    className={`relative max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(11,20,26,0.12)] ${
+                    className={`relative max-w-[85%] sm:max-w-[70%] md:max-w-[62%] rounded-xl px-3 py-2 shadow-[0_1px_1px_rgba(11,20,26,0.12)] transition-shadow ${
+                      highlightedMsgId === msg.id ? 'ring-2 ring-[#00A884] ring-offset-1' : ''
+                    } ${
                       isMine
                         ? 'bg-[#E7FFDB] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
                         : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-xs shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]'
@@ -1056,14 +1134,17 @@ export function ChatWindow({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          setHeaderMenuOpen(false);
+                          setShowEmoji(false);
+                          setShowAttachMenu(false);
                           setReactMsgId(null);
                           setMenuMsgId((prev) => (prev === msg.id ? null : msg.id));
                         }}
                         aria-label="Message options"
-                        className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center transition-opacity z-10 ${
+                        className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center transition-opacity z-10 ${
                           menuMsgId === msg.id
-                            ? 'opacity-100 bg-black/10 dark:bg-white/10'
-                            : 'opacity-65 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 bg-black/5 md:bg-transparent hover:bg-black/10 dark:hover:bg-white/10'
+                            ? 'opacity-100 bg-black/15 dark:bg-white/15'
+                            : 'opacity-70 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 bg-black/5 md:bg-transparent hover:bg-black/10 dark:hover:bg-white/10'
                         } text-[#54656F] dark:text-[#AEBAC1]`}
                       >
                         <ChevronDown className="w-4 h-4" />
@@ -1217,7 +1298,7 @@ export function ChatWindow({
                         )}
                       </div>
                     ) : msg.kind === 'audio' && msg.mediaUrl ? (
-                      <div className="pr-4">
+                      <div className="pr-7">
                         <AudioMessagePlayer
                           src={msg.mediaUrl}
                           durationHint={msg.audioDuration}
@@ -1471,9 +1552,9 @@ export function ChatWindow({
                     {menuMsgId === msg.id && (
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className={`absolute top-8 ${
+                        className={`absolute ${openMenuUpward ? 'bottom-8' : 'top-8'} ${
                           isMine ? 'right-0' : 'left-0'
-                        } z-30 w-48 rounded-xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 py-1.5 text-xs sm:text-sm text-[#111B21] dark:text-[#E9EDEF]`}
+                        } z-50 w-52 max-w-[calc(100vw-32px)] max-h-[55vh] overflow-y-auto rounded-xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 py-1.5 text-xs sm:text-sm text-[#111B21] dark:text-[#E9EDEF]`}
                       >
                         {!msg.deleted && (
                           <>
@@ -1528,7 +1609,7 @@ export function ChatWindow({
                               </button>
                             )}
 
-                            {isMine && msg.kind === 'text' && (
+                            {isMine && msg.kind === 'text' && !msg.scratch && !msg.whisper && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1645,7 +1726,7 @@ export function ChatWindow({
             </button>
           </div>
         ) : (
-          <footer className="bg-[#F0F2F5] dark:bg-[#202C33] px-3 sm:px-4 py-2.5 safe-pb border-t border-black/5 dark:border-white/5 shrink-0 relative">
+          <footer className={`bg-[#F0F2F5] dark:bg-[#202C33] px-3 sm:px-4 py-2.5 safe-pb border-t border-black/5 dark:border-white/5 shrink-0 relative ${showEmoji || showAttachMenu ? 'z-30' : ''}`}>
             {/* Reply / Edit Banner */}
             {(replyTo || editingMsg) && (
               <div className="mb-2 flex items-center justify-between gap-3 bg-white dark:bg-[#2A3942] rounded-xl px-3 py-2 border border-black/5 dark:border-white/5">
@@ -1687,7 +1768,7 @@ export function ChatWindow({
 
             {/* Emoji Picker Popover */}
             {showEmoji && (
-              <div className="absolute bottom-16 left-3 z-30 w-72 p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 grid grid-cols-8 gap-1">
+              <div className="absolute bottom-16 left-3 z-30 w-72 max-w-[calc(100vw-24px)] p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 grid grid-cols-8 gap-1">
                 {EMOJI_PALETTE.map((emoji) => (
                   <button
                     key={emoji}
@@ -1708,7 +1789,7 @@ export function ChatWindow({
 
             {/* Daily-Use WhatsApp Attachment Grid Popover */}
             {showAttachMenu && (
-              <div className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1725,7 +1806,10 @@ export function ChatWindow({
 
                 <button
                   type="button"
-                  onClick={() => imageInputRef.current?.click()}
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    imageInputRef.current?.click();
+                  }}
                   className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-[#F5F6F6] dark:hover:bg-[#182229] transition-colors"
                 >
                   <span className="w-11 h-11 rounded-full bg-blue-500/15 text-blue-500 flex items-center justify-center">
@@ -1736,7 +1820,10 @@ export function ChatWindow({
 
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    fileInputRef.current?.click();
+                  }}
                   className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-[#F5F6F6] dark:hover:bg-[#182229] transition-colors"
                 >
                   <span className="w-11 h-11 rounded-full bg-violet-500/15 text-violet-500 flex items-center justify-center">
@@ -1747,7 +1834,10 @@ export function ChatWindow({
 
                 <button
                   type="button"
-                  onClick={() => audioFileInputRef.current?.click()}
+                  onClick={() => {
+                    setShowAttachMenu(false);
+                    audioFileInputRef.current?.click();
+                  }}
                   className="flex flex-col items-center gap-1.5 p-2 rounded-xl hover:bg-[#F5F6F6] dark:hover:bg-[#182229] transition-colors"
                 >
                   <span className="w-11 h-11 rounded-full bg-orange-500/15 text-orange-500 flex items-center justify-center">
@@ -2032,8 +2122,8 @@ export function ChatWindow({
 
       {/* Contact / Group Info Drawer */}
       {infoOpen && (
-        <aside className="absolute inset-0 md:static md:w-80 lg:w-96 h-full bg-white dark:bg-[#111B21] border-l border-black/10 dark:border-white/10 flex flex-col z-20">
-          <div className="h-16 px-4 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center gap-3 shrink-0">
+        <aside className="absolute inset-0 md:static md:w-80 lg:w-96 h-full bg-white dark:bg-[#111B21] border-l border-black/10 dark:border-white/10 flex flex-col z-40">
+          <div className="min-h-16 safe-pt px-4 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setInfoOpen(false)}
@@ -2261,43 +2351,70 @@ export function ChatWindow({
             )}
 
             {infoTab === 'media' && (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {mediaMessages.length === 0 ? (
                   <p className="text-xs text-[#667781] dark:text-[#8696A0] text-center py-8">
-                    No photos, voice notes, or documents shared yet.
+                    No photos, videos, voice notes, or documents shared yet.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-3 gap-2">
-                    {mediaMessages
-                      .filter((m) => m.kind === 'image' && m.mediaUrl)
-                      .map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setLightboxSrc(m.mediaUrl!)}
-                          className="aspect-square rounded-lg overflow-hidden bg-black/10"
-                        >
-                          <img src={m.mediaUrl} alt="Media" className="w-full h-full object-cover" />
-                        </button>
-                      ))}
-                  </div>
+                  <>
+                    <div className="grid grid-cols-3 gap-2">
+                      {mediaMessages
+                        .filter((m) => m.kind === 'image' && m.mediaUrl)
+                        .map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setLightboxSrc(m.mediaUrl!)}
+                            className="aspect-square rounded-lg overflow-hidden bg-black/10"
+                          >
+                            <img src={m.mediaUrl} alt="Media" className="w-full h-full object-cover" />
+                          </button>
+                        ))}
+                    </div>
+                    <div className="space-y-2">
+                      {mediaMessages
+                        .filter((m) => m.kind === 'video' && m.mediaUrl)
+                        .map((m) => (
+                          <div key={m.id} className="rounded-xl overflow-hidden bg-black">
+                            <video src={m.mediaUrl} controls playsInline className="w-full max-h-48" />
+                          </div>
+                        ))}
+                    </div>
+                    <div className="space-y-2">
+                      {mediaMessages
+                        .filter((m) => m.kind === 'audio' && m.mediaUrl)
+                        .map((m) => (
+                          <div
+                            key={m.id}
+                            className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]"
+                          >
+                            <AudioMessagePlayer
+                              src={m.mediaUrl!}
+                              durationHint={m.audioDuration}
+                              isMine={m.senderId === currentUser.id}
+                            />
+                          </div>
+                        ))}
+                    </div>
+                    <div className="space-y-2">
+                      {mediaMessages
+                        .filter((m) => m.kind === 'file' && m.mediaUrl)
+                        .map((m) => (
+                          <a
+                            key={m.id}
+                            href={m.mediaUrl}
+                            download={m.fileName || 'file'}
+                            className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:opacity-90"
+                          >
+                            <FileText className="w-4 h-4 text-[#00A884] shrink-0" />
+                            <span className="text-xs font-medium truncate flex-1">{m.fileName}</span>
+                            <Download className="w-4 h-4 text-[#667781] shrink-0" />
+                          </a>
+                        ))}
+                    </div>
+                  </>
                 )}
-                <div className="space-y-2">
-                  {mediaMessages
-                    .filter((m) => m.kind === 'file' && m.mediaUrl)
-                    .map((m) => (
-                      <a
-                        key={m.id}
-                        href={m.mediaUrl}
-                        download={m.fileName || 'file'}
-                        className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:opacity-90"
-                      >
-                        <FileText className="w-4 h-4 text-[#00A884] shrink-0" />
-                        <span className="text-xs font-medium truncate flex-1">{m.fileName}</span>
-                        <Download className="w-4 h-4 text-[#667781] shrink-0" />
-                      </a>
-                    ))}
-                </div>
               </div>
             )}
 
@@ -2312,7 +2429,10 @@ export function ChatWindow({
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => scrollToMessage(m.id)}
+                      onClick={() => {
+                        setInfoOpen(false);
+                        window.setTimeout(() => scrollToMessage(m.id), 60);
+                      }}
                       className="w-full text-left p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-black/5 dark:hover:bg-white/10 space-y-1"
                     >
                       <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696A0]">
