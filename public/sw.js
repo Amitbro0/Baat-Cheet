@@ -1,9 +1,21 @@
-const CACHE_NAME = 'baatcheet-shell-v7';
+const CACHE_NAME = 'baatcheet-shell-v8';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/icon.svg', '/manifest.webmanifest', '/bell-sound.mp3']))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll([
+          '/icon.svg',
+          '/calc-icon.svg',
+          '/calc-icon-192.png',
+          '/calc-icon-512.png',
+          '/calc-icon-maskable-512.png',
+          '/manifest.webmanifest',
+          '/bell-sound.mp3',
+        ])
+      )
   );
 });
 
