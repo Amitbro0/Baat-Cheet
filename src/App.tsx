@@ -27,7 +27,13 @@ import { ForwardModal } from './components/ForwardModal';
 import { StatusComposerModal, StatusViewerModal } from './components/StatusModal';
 import { RemoveContactModal } from './components/RemoveContactModal';
 import { AdminPanel } from './components/AdminPanel';
+import { CalculatorVault } from './components/CalculatorVault';
 import { AVATAR_COLORS } from './utils/format';
+import {
+  installGlobalFilePickerGuard,
+  isMobileApp,
+  retainModalPickerGuard,
+} from './utils/calculatorVault';
 import {
   isBellSoundEnabled,
   playBellAlert,
@@ -342,6 +348,10 @@ export default function App() {
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Strict Mobile-App-only Calculator Vault state (Web stays untouched)
+  const [mobileApp] = useState(() => isMobileApp());
+  const [vaultLocked, setVaultLocked] = useState(() => isMobileApp());
+
   // WebRTC Call State
   const [callState, setCallState] = useState<ActiveCallUIState | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -393,6 +403,46 @@ export default function App() {
   conversationsRef.current = conversations;
   activeConvIdRef.current = activeConvId;
   callStateRef.current = callState;
+
+  // Keep global call/picker guards synced and auto-lock 2s after true backgrounding on Mobile App only
+  useEffect(() => {
+    window.__isCallActive = Boolean(callState);
+  }, [callState]);
+
+  useEffect(() => {
+    if (!mobileApp || !showPermissionsSetup) return;
+    return retainModalPickerGuard();
+  }, [mobileApp, showPermissionsSetup]);
+
+  useEffect(() => {
+    if (!mobileApp) return;
+
+    const cleanupPickerGuard = installGlobalFilePickerGuard();
+    let lockTimer: number | null = null;
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (window.__isCallActive || window.__isFilePickerOpen) return;
+        if (lockTimer !== null) window.clearTimeout(lockTimer);
+        lockTimer = window.setTimeout(() => {
+          if (document.hidden && !window.__isCallActive && !window.__isFilePickerOpen) {
+            setVaultLocked(true);
+          }
+          lockTimer = null;
+        }, 2000);
+      } else if (lockTimer !== null) {
+        window.clearTimeout(lockTimer);
+        lockTimer = null;
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      if (lockTimer !== null) window.clearTimeout(lockTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      cleanupPickerGuard();
+    };
+  }, [mobileApp]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -2908,34 +2958,45 @@ export default function App() {
     );
   }
 
+  const calcVaultOverlay = mobileApp ? (
+    <CalculatorVault
+      isLocked={vaultLocked}
+      onUnlock={() => setVaultLocked(false)}
+    />
+  ) : null;
+
   if (!savedProfile || !currentUser) {
     return (
-      <div className="h-[100dvh] w-full bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center animate-fade-in">
-        {!savedProfile ? (
-          <OnboardingModal
-            initialTab={onboardingDraft?.mode === 'login' ? 'login' : 'register'}
-            initialName={onboardingDraft?.name || ''}
-            initialHandle={onboardingDraft?.handle || ''}
-            initialAbout={onboardingDraft?.about || 'Hey there! I am using BaatCheet.'}
-            initialAvatarUrl={onboardingDraft?.avatarUrl}
-            initialColor={onboardingDraft?.avatarColor || AVATAR_COLORS[0]}
-            serverError={authError}
-            loginConflictMessage={loginConflictMessage}
-            onClearConflict={() => setLoginConflictMessage(null)}
-            onSubmit={handleOnboardingSubmit}
-          />
-        ) : (
-          <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1] animate-slide-up">
-            <div className="w-10 h-10 rounded-full border-3 border-[#00A884] border-t-transparent animate-spin" />
-            <p className="text-sm font-medium">Connecting to BaatCheet...</p>
-          </div>
-        )}
-      </div>
+      <>
+        <div className="h-[100dvh] w-full bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center animate-fade-in">
+          {!savedProfile ? (
+            <OnboardingModal
+              initialTab={onboardingDraft?.mode === 'login' ? 'login' : 'register'}
+              initialName={onboardingDraft?.name || ''}
+              initialHandle={onboardingDraft?.handle || ''}
+              initialAbout={onboardingDraft?.about || 'Hey there! I am using BaatCheet.'}
+              initialAvatarUrl={onboardingDraft?.avatarUrl}
+              initialColor={onboardingDraft?.avatarColor || AVATAR_COLORS[0]}
+              serverError={authError}
+              loginConflictMessage={loginConflictMessage}
+              onClearConflict={() => setLoginConflictMessage(null)}
+              onSubmit={handleOnboardingSubmit}
+            />
+          ) : (
+            <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1] animate-slide-up">
+              <div className="w-10 h-10 rounded-full border-3 border-[#00A884] border-t-transparent animate-spin" />
+              <p className="text-sm font-medium">Connecting to BaatCheet...</p>
+            </div>
+          )}
+        </div>
+        {calcVaultOverlay}
+      </>
     );
   }
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21] relative">
+    <>
+      <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21] relative">
       {wsStatus !== 'connected' && (
         <div className="fixed top-2 left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-full bg-[#075E54]/95 text-white text-[11px] font-medium shadow-md flex items-center gap-1.5 animate-fade-in pointer-events-none">
           <span className="w-2 h-2 rounded-full bg-[#25D366] animate-pulse" />
@@ -3165,6 +3226,7 @@ export default function App() {
               showToast('Installing BaatCheet App...');
             }
           }}
+          onLockVault={mobileApp ? () => setVaultLocked(true) : undefined}
         />
       </div>
 
@@ -3294,6 +3356,7 @@ export default function App() {
           onOpenSelfCheck={() => setShowMediaCheck(true)}
           onCopyInviteLink={handleCopyInviteLink}
           onOpenSecondTab={handleOpenSecondTab}
+          onLockVault={mobileApp ? () => setVaultLocked(true) : undefined}
           onToast={showToast}
         />
       </div>
@@ -3536,5 +3599,7 @@ export default function App() {
         </div>
       )}
     </div>
+    {calcVaultOverlay}
+    </>
   );
 }

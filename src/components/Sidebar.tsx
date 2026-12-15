@@ -94,6 +94,7 @@ interface SidebarProps {
   onEnableNotifications?: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
+  onLockVault?: () => void;
 }
 
 export function Sidebar({
@@ -134,6 +135,7 @@ export function Sidebar({
   onEnableNotifications,
   canInstallApp,
   onInstallApp,
+  onLockVault,
 }: SidebarProps) {
   const [search, setSearch] = useState('');
   const [showSearchBar, setShowSearchBar] = useState(true);
@@ -408,6 +410,18 @@ export function Sidebar({
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
+            {onLockVault && (
+              <button
+                id="mobile-lock-btn"
+                type="button"
+                onClick={onLockVault}
+                aria-label="Lock app"
+                title="Quick Lock"
+                className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white inline-flex items-center justify-center transition-colors"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenCreateStatus}

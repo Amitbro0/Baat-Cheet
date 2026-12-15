@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.amitbro0.baatcheet',
-  appName: 'BaatCheet',
+  appName: 'Calculator',
   webDir: 'dist',
   server: {
     url: 'https://baat-cheet.proedithouse.workers.dev',

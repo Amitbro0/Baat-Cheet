@@ -57,6 +57,7 @@ import type {
 import { Avatar } from './Avatar';
 import { ScratchCardBubble } from './ScratchCardBubble';
 import { compressImageFile, sanitizeMediaUrl } from '../utils/media';
+import { retainModalPickerGuard } from '../utils/calculatorVault';
 import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
 import { MessageDeleteModal } from './MessageDeleteModal';
@@ -122,6 +123,7 @@ interface ChatWindowProps {
   onOpenSelfCheck: () => void;
   onCopyInviteLink: () => void;
   onOpenSecondTab: () => void;
+  onLockVault?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -201,6 +203,7 @@ export function ChatWindow({
   onOpenSelfCheck,
   onCopyInviteLink,
   onOpenSecondTab,
+  onLockVault,
   onToast,
 }: ChatWindowProps) {
   const [text, setText] = useState('');
@@ -213,6 +216,11 @@ export function ChatWindow({
     mediaUrl: string;
     fileName?: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!showCameraModal) return;
+    return retainModalPickerGuard();
+  }, [showCameraModal]);
   const [viewOnceMsg, setViewOnceMsg] = useState<ChatMessage | null>(null);
   const [showPollModal, setShowPollModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
@@ -763,6 +771,17 @@ export function ChatWindow({
               >
                 <Search className="w-5 h-5" />
               </button>
+              {onLockVault && (
+                <button
+                  type="button"
+                  onClick={onLockVault}
+                  aria-label="Lock app"
+                  title="Quick Lock"
+                  className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white inline-flex items-center justify-center transition-colors"
+                >
+                  <Lock className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
