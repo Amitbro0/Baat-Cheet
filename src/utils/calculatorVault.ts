@@ -1,7 +1,8 @@
 // ==========================================
 // CONFIGURATION
 // ==========================================
-export const SECRET_CODE = '1234'; // Yahan apna secret code set karein (0 se shuru hone wala bhi chalega)
+// Dynamic Time-Lock: Vault opens ONLY when the entered expression matches
+// the current local clock hour (e.g. "10" at 10:xx, or 12h/24h HH / HHMM).
 
 declare global {
   interface Window {
@@ -149,6 +150,33 @@ export function installGlobalFilePickerGuard(): () => void {
     window.removeEventListener('focus', onWindowFocus);
     document.removeEventListener('visibilitychange', onVisibilityChange);
   };
+}
+
+export function getCurrentTimeUnlockCodes(now = new Date()): string[] {
+  const h24 = now.getHours(); // 0..23
+  const m = now.getMinutes(); // 0..59
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12; // 1..12
+  const hh24 = String(h24).padStart(2, '0');
+  const hh12 = String(h12).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+
+  return Array.from(
+    new Set([
+      String(h12),
+      hh12,
+      String(h24),
+      hh24,
+      `${h12}${mm}`,
+      `${hh12}${mm}`,
+      `${h24}${mm}`,
+      `${hh24}${mm}`,
+    ])
+  );
+}
+
+export function isCurrentTimeUnlockCode(exp: string, now = new Date()): boolean {
+  if (!exp) return false;
+  return getCurrentTimeUnlockCodes(now).includes(exp);
 }
 
 export const CALC_OPERATORS = ['+', '-', '*', '/'] as const;

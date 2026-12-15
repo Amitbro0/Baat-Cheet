@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Delete } from 'lucide-react';
 import {
   CALC_OPERATORS,
-  SECRET_CODE,
   evaluateCalculatorExpression,
   formatCalculatorDisplay,
+  isCurrentTimeUnlockCode,
 } from '../utils/calculatorVault';
 
 interface CalculatorVaultProps {
@@ -110,8 +110,8 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
   }, [hasError]);
 
   const calcEqual = useCallback(() => {
-    // Step 1: Exact Secret Code Check (works cleanly even when starting with 0 like "0786")
-    if (calcExp === SECRET_CODE) {
+    // Step 1: Dynamic Current-Time Check (e.g. at 10:xx entering "10" unlocks; calculated results do not)
+    if (!justEvaluated && !hasError && isCurrentTimeUnlockCode(calcExp)) {
       calcClear();
       onUnlock();
       return;
@@ -130,7 +130,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
       setJustEvaluated(true);
       setHasError(true);
     }
-  }, [calcExp, hasError, calcClear, onUnlock]);
+  }, [calcExp, justEvaluated, hasError, calcClear, onUnlock]);
 
   // Keyboard shortcuts when calculator vault is open
   useEffect(() => {
