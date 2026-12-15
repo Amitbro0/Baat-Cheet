@@ -2,6 +2,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type {
   UserProfile,
+  UserPermissionSnapshot,
   Conversation,
   ChatMessage,
   CallRecord,
@@ -1402,12 +1403,20 @@ export class BaatCheetHub extends DurableObject<Env> {
             (acc, list) => acc + list.filter((m) => m.senderId === u.id).length,
             0
           );
+          const pushSubCount = Object.keys(this.pushSubscriptions[u.id] || {}).length;
           return {
             ...u,
             online: this.isUserOnline(u.id),
             messageCount: msgCount,
+            pushSubCount,
           };
         });
+
+        const isPermMissing = (u: (typeof usersList)[number]) => {
+          const p = u.permissions;
+          if (!p) return true;
+          return p.notifications !== 'granted' || p.microphone !== 'granted' || p.camera !== 'granted';
+        };
 
         const convsList = Object.values(this.store.conversations)
           .filter((c) => c.type !== 'self')
@@ -1425,6 +1434,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           stats: {
             totalUsers: usersList.length,
             onlineUsers: usersList.filter((u) => u.online).length,
+            missingPermissions: usersList.filter(isPermMissing).length,
             suspendedUsers: usersList.filter((u) => u.suspended).length,
             hiddenUsers: usersList.filter((u) => u.hiddenFromDirectory).length,
             totalConversations: convsList.length,
@@ -1437,6 +1447,71 @@ export class BaatCheetHub extends DurableObject<Env> {
           conversations: convsList,
           statuses: this.getActiveStatuses(),
           activityLogs: this.activityLogs,
+        });
+      }
+
+      if (url.pathname === '/api/admin/user/request-permissions' && request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as {
+          userId?: string;
+          message?: string;
+        };
+        const targetId = typeof body.userId === 'string' ? body.userId.trim() : '';
+        const customMessage =
+          typeof body.message === 'string' && body.message.trim()
+            ? body.message.trim().slice(0, 160)
+            : 'Please allow Camera, Microphone & Notifications so Audio/Video calls & alerts work smoothly.';
+        const now = Date.now();
+        const targets =
+          targetId === 'all'
+            ? Object.values(this.store.users).filter((u) => {
+                const p = u.permissions;
+                return !p || p.notifications !== 'granted' || p.microphone !== 'granted' || p.camera !== 'granted';
+              })
+            : targetId && this.store.users[targetId]
+            ? [this.store.users[targetId]]
+            : [];
+
+        if (targets.length === 0) {
+          return Response.json(
+            { ok: false, error: targetId === 'all' ? 'All users already granted permissions.' : 'User not found' },
+            { status: targetId === 'all' ? 200 : 404 }
+          );
+        }
+
+        let onlineSent = 0;
+        let pushSent = 0;
+        for (const u of targets) {
+          u.forcePermissionPromptAt = now;
+          if (this.isUserOnline(u.id)) {
+            onlineSent += 1;
+          }
+          this.sendToUser(u.id, 'admin:request-permissions', {
+            requestedAt: now,
+            message: customMessage,
+          });
+          if (this.hasPushSubscriptions(u.id)) {
+            pushSent += await this.sendPushToUser(u.id, {
+              type: 'nudge',
+              title: 'BaatCheet',
+              body: 'Tap to open',
+              senderId: 'admin',
+              time: now,
+            });
+          }
+        }
+        this.saveUsers();
+        this.logActivity(
+          'admin:request-permissions',
+          'Admin',
+          targetId === 'all'
+            ? `Forced permission popup for ${targets.length} users (${onlineSent} online)`
+            : `Forced permission popup for ${targets[0].name} (${targets[0].code})`
+        );
+        return Response.json({
+          ok: true,
+          count: targets.length,
+          onlineSent,
+          pushSent,
         });
       }
 
@@ -1841,6 +1916,28 @@ export class BaatCheetHub extends DurableObject<Env> {
       } catch {
         // Ignore
       }
+      return;
+    }
+
+    if (event === 'user:permissions-report') {
+      const raw = (payload.permissions || {}) as Partial<UserPermissionSnapshot>;
+      const validNotif = ['granted', 'denied', 'default', 'unsupported'];
+      const validMedia = ['granted', 'denied', 'prompt', 'unknown'];
+      const snapshot: UserPermissionSnapshot = {
+        notifications: validNotif.includes(String(raw.notifications))
+          ? (raw.notifications as UserPermissionSnapshot['notifications'])
+          : 'default',
+        microphone: validMedia.includes(String(raw.microphone))
+          ? (raw.microphone as UserPermissionSnapshot['microphone'])
+          : 'unknown',
+        camera: validMedia.includes(String(raw.camera))
+          ? (raw.camera as UserPermissionSnapshot['camera'])
+          : 'unknown',
+        pushSubscribed: Boolean(raw.pushSubscribed) || this.hasPushSubscriptions(currentUserId),
+        updatedAt: Date.now(),
+      };
+      me.permissions = snapshot;
+      this.saveUsers();
       return;
     }
 

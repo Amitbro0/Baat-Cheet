@@ -18,6 +18,10 @@ import {
   Lock,
   LogOut,
   X,
+  Mic,
+  Video,
+  Bell,
+  AlertTriangle,
 } from 'lucide-react';
 import type { ChatMessage, Conversation, StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
@@ -25,6 +29,7 @@ import { formatLastSeen } from '../utils/format';
 
 interface AdminUser extends UserProfile {
   messageCount: number;
+  pushSubCount?: number;
 }
 
 interface AdminConversation extends Conversation {
@@ -44,6 +49,7 @@ interface DashboardData {
   stats: {
     totalUsers: number;
     onlineUsers: number;
+    missingPermissions: number;
     suspendedUsers: number;
     hiddenUsers: number;
     totalConversations: number;
@@ -75,6 +81,7 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [tab, setTab] = useState<'users' | 'chats' | 'statuses' | 'activity'>('users');
+  const [userFilter, setUserFilter] = useState<'all' | 'missing_perms'>('all');
   const [search, setSearch] = useState('');
   const [broadcastText, setBroadcastText] = useState('');
   const [toast, setToast] = useState<string | null>(null);
@@ -204,7 +211,14 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
     );
   }
 
+  const isUserMissingPerms = (u: AdminUser) => {
+    const p = u.permissions;
+    if (!p) return true;
+    return p.notifications !== 'granted' || p.microphone !== 'granted' || p.camera !== 'granted';
+  };
+
   const usersFiltered = (data?.users || []).filter((u) => {
+    if (userFilter === 'missing_perms' && !isUserMissingPerms(u)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -271,10 +285,11 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
       <main className="flex-1 max-w-6xl w-full mx-auto p-4 md:p-6 space-y-6">
         {/* Stats */}
         {data && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
             {[
               { label: 'Users', val: data.stats.totalUsers },
               { label: 'Online', val: data.stats.onlineUsers },
+              { label: 'Missing Perms', val: data.stats.missingPermissions ?? 0, warn: (data.stats.missingPermissions ?? 0) > 0 },
               { label: 'Hidden', val: data.stats.hiddenUsers },
               { label: 'Suspended', val: data.stats.suspendedUsers },
               { label: 'Chats/Groups', val: data.stats.totalConversations },
@@ -284,7 +299,9 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
             ].map((s) => (
               <div key={s.label} className="bg-[#202C33] border border-white/10 rounded-xl p-3">
                 <div className="text-[11px] text-[#8696A0]">{s.label}</div>
-                <div className="text-xl font-bold text-[#00A884] mt-0.5">{s.val}</div>
+                <div className={`text-xl font-bold mt-0.5 ${s.warn ? 'text-amber-400' : 'text-[#00A884]'}`}>
+                  {s.val}
+                </div>
               </div>
             ))}
           </div>
@@ -398,15 +415,84 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
         {/* Tab: Users */}
         {tab === 'users' && (
           <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#202C33] border border-white/10 rounded-xl p-3">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setUserFilter('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    userFilter === 'all'
+                      ? 'bg-[#00A884] text-white'
+                      : 'bg-[#2A3942] text-[#AEBAC1] hover:text-white'
+                  }`}
+                >
+                  All Users ({data?.users.length || 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUserFilter('missing_perms')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    userFilter === 'missing_perms'
+                      ? 'bg-amber-500 text-[#111B21]'
+                      : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Missing Perms ({data?.stats.missingPermissions ?? 0})</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await apiCall('/api/admin/user/request-permissions', 'POST', {
+                      userId: 'all',
+                    });
+                    if (res.count) {
+                      showNotice(
+                        `Sent permission popup to ${res.count} user(s) (${res.onlineSent} online)`
+                      );
+                    } else {
+                      showNotice(String(res.error || 'All users already granted permissions'));
+                    }
+                    loadDashboard();
+                  } catch (err) {
+                    showNotice(err instanceof Error ? err.message : 'Failed');
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-[#111B21] text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Force Popup (All Missing)</span>
+              </button>
+            </div>
+
             {usersFiltered.length === 0 ? (
               <div className="text-center py-12 text-xs text-[#8696A0]">No users found.</div>
             ) : (
-              usersFiltered.map((u) => (
+              usersFiltered.map((u) => {
+                const p = u.permissions;
+                const badgeCls = (state?: string) =>
+                  state === 'granted'
+                    ? 'bg-[#00A884]/15 text-[#25D366] border-[#00A884]/30'
+                    : state === 'denied'
+                    ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                const stateLabel = (state?: string) =>
+                  state === 'granted'
+                    ? 'On'
+                    : state === 'denied'
+                    ? 'Blocked'
+                    : state
+                    ? 'Off'
+                    : 'Not Set';
+
+                return (
                 <div
                   key={u.id}
                   className="bg-[#202C33] border border-white/10 rounded-xl p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-start gap-3 min-w-0">
                     <Avatar
                       name={u.name}
                       avatarUrl={u.avatarUrl}
@@ -433,10 +519,62 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
                       <div className="text-[11px] text-[#8696A0] mt-0.5">
                         {u.online ? 'Online now' : `Last seen ${formatLastSeen(u.lastSeen)}`} · {u.messageCount} msgs
                       </div>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badgeCls(p?.microphone)}`}
+                        >
+                          <Mic className="w-3 h-3" />
+                          <span>Mic: {stateLabel(p?.microphone)}</span>
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badgeCls(p?.camera)}`}
+                        >
+                          <Video className="w-3 h-3" />
+                          <span>Cam: {stateLabel(p?.camera)}</span>
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badgeCls(p?.notifications)}`}
+                        >
+                          <Bell className="w-3 h-3" />
+                          <span>Notif: {stateLabel(p?.notifications)}</span>
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
+                            p?.pushSubscribed || (u.pushSubCount ?? 0) > 0
+                              ? 'bg-[#00A884]/15 text-[#25D366] border-[#00A884]/30'
+                              : 'bg-white/5 text-[#8696A0] border-white/10'
+                          }`}
+                        >
+                          Push: {p?.pushSubscribed || (u.pushSubCount ?? 0) > 0 ? 'Ready' : 'Off'}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await apiCall('/api/admin/user/request-permissions', 'POST', {
+                            userId: u.id,
+                          });
+                          showNotice(
+                            res.onlineSent
+                              ? `Sent live permission popup to ${u.name}!`
+                              : `Queued permission popup for ${u.name} (will open on next visit)`
+                          );
+                          loadDashboard();
+                        } catch (err) {
+                          showNotice(err instanceof Error ? err.message : 'Failed');
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-1"
+                      title="Force permission allow popup (Mic, Camera, Notifications) on user's screen"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      <span>Ask Perms</span>
+                    </button>
                     <button
                       type="button"
                       onClick={async () => {
@@ -558,7 +696,8 @@ export function AdminPanel({ onBack }: AdminPanelProps) {
                     )}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

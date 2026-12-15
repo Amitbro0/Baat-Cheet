@@ -10,6 +10,7 @@ import type {
   ReplyPreview,
   SharedContactData,
   StatusPost,
+  UserPermissionSnapshot,
   UserProfile,
 } from './types';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
@@ -291,6 +292,17 @@ export default function App() {
   });
   const [requestingPermissions, setRequestingPermissions] = useState(false);
   const [bellSoundEnabled, setBellSoundEnabled] = useState<boolean>(() => isBellSoundEnabled());
+  const [micPerm, setMicPerm] = useState<UserPermissionSnapshot['microphone']>('unknown');
+  const [camPerm, setCamPerm] = useState<UserPermissionSnapshot['camera']>('unknown');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [adminPermPromptMsg, setAdminPermPromptMsg] = useState<string | null>(null);
+  const [callPermModal, setCallPermModal] = useState<{
+    convId: string;
+    callType: 'audio' | 'video';
+    isIncoming: boolean;
+    missingMic: boolean;
+    missingCam: boolean;
+  } | null>(null);
   const [mediaPermPrompted, setMediaPermPrompted] = useState<boolean>(() => {
     try {
       return localStorage.getItem('baatcheet_permissions_v1') === '1';
@@ -343,6 +355,7 @@ export default function App() {
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedSinkId, setSelectedSinkId] = useState('');
   const [callQuality, setCallQuality] = useState<'good' | 'fair' | 'poor'>('good');
+  const [callQualityLabel, setCallQualityLabel] = useState<string>('HD');
   const [callDurationSec, setCallDurationSec] = useState(0);
   const [callMinimized, setCallMinimized] = useState(false);
   const [mediaWarning, setMediaWarning] = useState<string | null>(null);
@@ -483,47 +496,68 @@ export default function App() {
     setCallReactions([]);
   }, [stopCallRecording]);
 
-  const acquireMedia = useCallback(async (wantVideo: boolean): Promise<MediaStream | null> => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: wantVideo
-          ? {
-              facingMode: facingModeRef.current,
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            }
-          : false,
-      });
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-      setAudioMuted(false);
-      setVideoOff(!wantVideo);
-      setMediaWarning(null);
-      return stream;
-    } catch {
-      if (wantVideo) {
-        try {
-          const audioStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true },
-            video: false,
-          });
-          localStreamRef.current = audioStream;
-          setLocalStream(audioStream);
-          setAudioMuted(false);
-          setVideoOff(true);
-          setMediaWarning('Camera unavailable — continuing with audio only.');
-          return audioStream;
-        } catch {
-          setMediaWarning('Microphone/camera permissions blocked. Please allow browser access.');
-          return null;
-        }
-      } else {
-        setMediaWarning('Microphone access blocked. Please allow browser access.');
-        return null;
+  const acquireMedia = useCallback(
+    async (
+      wantVideo: boolean
+    ): Promise<{
+      stream: MediaStream | null;
+      deniedMic: boolean;
+      deniedCam: boolean;
+    }> => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMediaWarning('Browser does not support Microphone/Camera access on this page.');
+        return { stream: null, deniedMic: true, deniedCam: wantVideo };
       }
-    }
-  }, []);
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: wantVideo
+            ? {
+                facingMode: facingModeRef.current,
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              }
+            : false,
+        });
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        setAudioMuted(false);
+        setVideoOff(!wantVideo);
+        setMediaWarning(null);
+        setMicPerm('granted');
+        if (wantVideo) setCamPerm('granted');
+        return { stream, deniedMic: false, deniedCam: false };
+      } catch (err) {
+        const errName = err instanceof DOMException ? err.name : '';
+        if (wantVideo) {
+          try {
+            const audioStream = await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+              video: false,
+            });
+            localStreamRef.current = audioStream;
+            setLocalStream(audioStream);
+            setAudioMuted(false);
+            setVideoOff(true);
+            setMicPerm('granted');
+            setCamPerm(errName === 'NotAllowedError' ? 'denied' : 'unknown');
+            setMediaWarning('Camera permission blocked or unavailable — tap Allow / Guide to turn Camera on.');
+            return { stream: audioStream, deniedMic: false, deniedCam: true };
+          } catch {
+            setMicPerm('denied');
+            setCamPerm('denied');
+            setMediaWarning('Microphone & Camera permissions are blocked. Tap Allow / Guide.');
+            return { stream: null, deniedMic: true, deniedCam: true };
+          }
+        } else {
+          setMicPerm('denied');
+          setMediaWarning('Microphone permission is blocked. Tap Allow / Guide to turn it on.');
+          return { stream: null, deniedMic: true, deniedCam: false };
+        }
+      }
+    },
+    []
+  );
 
   const createPeerConnection = useCallback(
     (peerUserId: string, callId: string) => {
@@ -538,6 +572,7 @@ export default function App() {
 
       const pc = new RTCPeerConnection(ICE_SERVERS);
       peerConnectionsRef.current.set(peerUserId, pc);
+      let iceRestartCount = 0;
 
       const local = localStreamRef.current;
       if (local) {
@@ -576,8 +611,28 @@ export default function App() {
         startCallTimer();
       };
 
+      const attemptIceRestart = async () => {
+        if (iceRestartCount >= 2 || pc.signalingState === 'closed') {
+          showToast('Call network dropped — trying to reconnect...');
+          return;
+        }
+        iceRestartCount += 1;
+        try {
+          const offer = await pc.createOffer({ iceRestart: true });
+          await pc.setLocalDescription(offer);
+          sendWs('webrtc:offer', {
+            callId,
+            toUserId: peerUserId,
+            sdp: pc.localDescription,
+          });
+        } catch {
+          // Ignore transient offer error
+        }
+      };
+
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
+          iceRestartCount = 0;
           stopRingtone();
           if (ringTimeoutRef.current !== null) {
             clearTimeout(ringTimeoutRef.current);
@@ -586,7 +641,7 @@ export default function App() {
           setCallState((prev) => (prev ? { ...prev, status: 'connected' } : null));
           startCallTimer();
         } else if (pc.connectionState === 'failed') {
-          showToast('Call connection dropped due to network.');
+          void attemptIceRestart();
         }
       };
 
@@ -674,9 +729,31 @@ export default function App() {
             rttMs = report.currentRoundTripTime * 1000;
           }
         });
-        if (rttMs > 380) setCallQuality('poor');
-        else if (rttMs > 160) setCallQuality('fair');
-        else setCallQuality('good');
+        if (rttMs > 380) {
+          setCallQuality('poor');
+          setCallQualityLabel('Low Net');
+        } else if (rttMs > 160) {
+          setCallQuality('fair');
+          setCallQualityLabel('SD');
+        } else {
+          setCallQuality('good');
+          setCallQualityLabel('HD');
+        }
+
+        // Adapt outbound video bitrate smoothly so voice stays clear on slow mobile networks
+        const targetBitrate = rttMs > 380 ? 220_000 : rttMs > 160 ? 550_000 : 1_200_000;
+        for (const pc of peerConnectionsRef.current.values()) {
+          for (const sender of pc.getSenders()) {
+            if (sender.track?.kind !== 'video') continue;
+            const params = sender.getParameters();
+            if (params.encodings && params.encodings.length > 0) {
+              if (params.encodings[0].maxBitrate !== targetBitrate) {
+                params.encodings[0].maxBitrate = targetBitrate;
+                sender.setParameters(params).catch(() => {});
+              }
+            }
+          }
+        }
       } catch {
         // Ignore
       }
@@ -915,6 +992,19 @@ export default function App() {
           liveAuthProfile = nextSaved;
           saveStoredProfile(nextSaved, initialParams.isNewSession);
 
+          if (user.forcePermissionPromptAt) {
+            const lastSeenPrompt = Number(localStorage.getItem('baatcheet_last_admin_prompt_v1') || 0);
+            if (user.forcePermissionPromptAt > lastSeenPrompt) {
+              localStorage.setItem('baatcheet_last_admin_prompt_v1', String(user.forcePermissionPromptAt));
+              setAdminPermPromptMsg(
+                'Admin requested you to allow Camera, Microphone & Notifications for Audio/Video calls.'
+              );
+              setPushDismissed(false);
+              setMediaPermPrompted(false);
+              setShowPermissionsSetup(true);
+            }
+          }
+
           if (payload.needsHttpSync && sessionToken) {
             fetch('/api/sync', {
               method: 'POST',
@@ -1080,6 +1170,25 @@ export default function App() {
 
         if (evt === 'admin:announcement') {
           showToast(`Admin Notice: ${String(payload.message || '')}`);
+          return;
+        }
+
+        if (evt === 'admin:request-permissions') {
+          const reqAt = Number(payload.requestedAt || Date.now());
+          const msgText = String(
+            payload.message ||
+              'Admin requested you to allow Camera, Microphone & Notifications for calls & alerts.'
+          );
+          try {
+            localStorage.setItem('baatcheet_last_admin_prompt_v1', String(reqAt));
+          } catch {
+            // Ignore
+          }
+          setAdminPermPromptMsg(msgText);
+          setPushDismissed(false);
+          setMediaPermPrompted(false);
+          setShowPermissionsSetup(true);
+          playBellAlert();
           return;
         }
 
@@ -1618,6 +1727,7 @@ export default function App() {
             },
           }),
         });
+        if (res.ok) setPushSubscribed(true);
         return res.ok;
       } catch {
         return false;
@@ -1626,14 +1736,71 @@ export default function App() {
     [currentDeviceId, initialParams.isNewSession]
   );
 
+  const reportPermissionsToServer = useCallback(
+    async (overrides?: Partial<UserPermissionSnapshot>) => {
+      if (!currentUserRef.current) return;
+      const notif: UserPermissionSnapshot['notifications'] =
+        overrides?.notifications ??
+        (typeof window !== 'undefined' && 'Notification' in window
+          ? (Notification.permission as UserPermissionSnapshot['notifications'])
+          : 'unsupported');
+
+      let mic: UserPermissionSnapshot['microphone'] = overrides?.microphone ?? micPerm;
+      let cam: UserPermissionSnapshot['camera'] = overrides?.camera ?? camPerm;
+      if (navigator.permissions?.query) {
+        try {
+          const [mRes, cRes] = await Promise.all([
+            navigator.permissions.query({ name: 'microphone' as PermissionName }).catch(() => null),
+            navigator.permissions.query({ name: 'camera' as PermissionName }).catch(() => null),
+          ]);
+          if (mRes?.state && !overrides?.microphone) {
+            mic = mRes.state as UserPermissionSnapshot['microphone'];
+            setMicPerm(mic);
+          }
+          if (cRes?.state && !overrides?.camera) {
+            cam = cRes.state as UserPermissionSnapshot['camera'];
+            setCamPerm(cam);
+          }
+        } catch {
+          // Ignore
+        }
+      }
+
+      let hasPush = overrides?.pushSubscribed ?? pushSubscribed;
+      if (!overrides?.pushSubscribed && 'serviceWorker' in navigator && 'PushManager' in window) {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          hasPush = Boolean(sub);
+          setPushSubscribed(hasPush);
+        } catch {
+          // Ignore
+        }
+      }
+
+      sendWs('user:permissions-report', {
+        permissions: {
+          notifications: notif,
+          microphone: mic,
+          camera: cam,
+          pushSubscribed: hasPush,
+          updatedAt: Date.now(),
+        },
+      });
+    },
+    [camPerm, micPerm, pushSubscribed, sendWs]
+  );
+
   useEffect(() => {
     if (!currentUser || !vapidPublicKey) return;
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     setNotifPermission(Notification.permission);
     if (Notification.permission === 'granted') {
-      void subscribePushDevice(vapidPublicKey);
+      void subscribePushDevice(vapidPublicKey).then(() => reportPermissionsToServer());
+    } else {
+      void reportPermissionsToServer();
     }
-  }, [currentUser, vapidPublicKey, subscribePushDevice]);
+  }, [currentUser, vapidPublicKey, subscribePushDevice, reportPermissionsToServer]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -1715,18 +1882,37 @@ export default function App() {
 
   const handleGrantAllPermissions = useCallback(async () => {
     setRequestingPermissions(true);
+    let latestMic: UserPermissionSnapshot['microphone'] = micPerm;
+    let latestCam: UserPermissionSnapshot['camera'] = camPerm;
+    let latestNotif: UserPermissionSnapshot['notifications'] =
+      typeof window !== 'undefined' && 'Notification' in window
+        ? (Notification.permission as UserPermissionSnapshot['notifications'])
+        : 'unsupported';
+    let latestPush = pushSubscribed;
+
     try {
       // Trigger Camera & Mic directly inside the click handler BEFORE any network fetch so user activation never expires
-      if (!mediaPermPrompted && navigator.mediaDevices?.getUserMedia) {
+      if (navigator.mediaDevices?.getUserMedia) {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
           stream.getTracks().forEach((t) => t.stop());
+          latestMic = 'granted';
+          latestCam = 'granted';
+          setMicPerm('granted');
+          setCamPerm('granted');
         } catch {
           try {
             const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true });
             audioOnly.getTracks().forEach((t) => t.stop());
+            latestMic = 'granted';
+            latestCam = 'denied';
+            setMicPerm('granted');
+            setCamPerm('denied');
           } catch {
-            // User denied or no camera/mic hardware
+            latestMic = 'denied';
+            latestCam = 'denied';
+            setMicPerm('denied');
+            setCamPerm('denied');
           }
         }
         setMediaPermPrompted(true);
@@ -1739,11 +1925,13 @@ export default function App() {
           try {
             perm = await Notification.requestPermission();
             setNotifPermission(perm);
+            latestNotif = perm as UserPermissionSnapshot['notifications'];
           } catch {
             // Browser rejected second prompt due to user activation window
           }
         }
         if (perm === 'granted') {
+          latestNotif = 'granted';
           let key = vapidPublicKey;
           if (!key) {
             const r = (await fetch('/api/push/vapid-public-key')
@@ -1752,15 +1940,34 @@ export default function App() {
             if (r?.publicKey) key = String(r.publicKey);
           }
           if (key) {
-            await subscribePushDevice(key);
+            latestPush = await subscribePushDevice(key);
           }
         }
         // If browser blocked the 2nd consecutive prompt after user interacted with Cam/Mic dialog,
         // keep Quick Setup open so 1 quick tap opens Notification permission cleanly!
         if (Notification.permission === 'default') {
+          void reportPermissionsToServer({
+            notifications: latestNotif,
+            microphone: latestMic,
+            camera: latestCam,
+            pushSubscribed: latestPush,
+          });
           showToast('Tap "Allow Notifications 🔔" once more to finish!');
           return;
         }
+      }
+
+      void reportPermissionsToServer({
+        notifications: latestNotif,
+        microphone: latestMic,
+        camera: latestCam,
+        pushSubscribed: latestPush,
+      });
+
+      // Keep modal open with How-To steps if browser settings blocked Mic/Cam completely so user knows how to fix it
+      if (latestMic === 'denied' || latestCam === 'denied' || latestNotif === 'denied') {
+        showToast('Some permissions are blocked in browser settings — follow steps below to enable.');
+        return;
       }
 
       try {
@@ -1768,13 +1975,22 @@ export default function App() {
       } catch {
         // Ignore
       }
+      setAdminPermPromptMsg(null);
       setShowPermissionsSetup(false);
       setPushDismissed(true);
       showToast('All set! Camera, Mic & Bell alerts ready.');
     } finally {
       setRequestingPermissions(false);
     }
-  }, [mediaPermPrompted, vapidPublicKey, subscribePushDevice, showToast]);
+  }, [
+    camPerm,
+    micPerm,
+    pushSubscribed,
+    reportPermissionsToServer,
+    showToast,
+    subscribePushDevice,
+    vapidPublicKey,
+  ]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -1899,8 +2115,13 @@ export default function App() {
     setActiveTab('chats');
   };
 
-  const handleStartCallForConv = async (convId: string, callType: 'audio' | 'video') => {
-    const conv = conversations.find((c) => c.id === convId);
+  const handleStartCallForConv = async (
+    convId: string,
+    callType: 'audio' | 'video',
+    overrideConv?: Conversation,
+    skipPermissionModal = false
+  ) => {
+    const conv = overrideConv || conversations.find((c) => c.id === convId);
     if (!conv || !currentUser) return;
     if (conv.type === 'self') {
       setShowMediaCheck(true);
@@ -1916,9 +2137,23 @@ export default function App() {
       .map((id) => usersMap[id])
       .filter((u): u is UserProfile => Boolean(u));
 
+    const mediaRes = await acquireMedia(callType === 'video');
+    void reportPermissionsToServer();
+
+    if (!skipPermissionModal && (mediaRes.deniedMic || (callType === 'video' && mediaRes.deniedCam))) {
+      setCallPermModal({
+        convId: conv.id,
+        callType,
+        isIncoming: false,
+        missingMic: mediaRes.deniedMic,
+        missingCam: callType === 'video' && mediaRes.deniedCam,
+      });
+      return;
+    }
+
     const callId = crypto.randomUUID();
     setSpeakerMode(callType === 'video' ? 'speaker' : 'normal');
-    await acquireMedia(callType === 'video');
+    setCallQualityLabel('HD');
 
     setCallState({
       status: 'outgoing',
@@ -1963,47 +2198,44 @@ export default function App() {
       };
       setConversations((prev) => [newConv, ...prev]);
       setActiveConvId(convId);
-      window.setTimeout(() => {
-        const peer = usersMap[targetUserId];
-        const callId = crypto.randomUUID();
-        setSpeakerMode(callType === 'video' ? 'speaker' : 'normal');
-        acquireMedia(callType === 'video').then(() => {
-          setCallState({
-            status: 'outgoing',
-            callId,
-            conversationId: convId,
-            callType,
-            peerUsers: peer ? [peer] : [],
-            title: peer?.name || 'Contact',
-            isGroup: false,
-          });
-          startRingtone('outgoing');
-          sendWs('call:initiate', { callId, conversationId: convId, callType });
-        });
-      }, 120);
+      await handleStartCallForConv(convId, callType, newConv);
       return;
     }
     setActiveConvId(existing.id);
     await handleStartCallForConv(existing.id, callType);
   };
 
-  const handleAcceptIncomingCall = async (audioOnly = false) => {
+  const handleAcceptIncomingCall = async (audioOnly = false, allowListenOnly = false) => {
     const active = callStateRef.current;
     if (!active) return;
-    stopRingtone();
     const wantVideo = active.callType === 'video' && !audioOnly;
-    await acquireMedia(wantVideo);
+    const mediaRes = await acquireMedia(wantVideo);
+    void reportPermissionsToServer();
+
+    if (!allowListenOnly && mediaRes.deniedMic) {
+      setCallPermModal({
+        convId: active.conversationId,
+        callType: audioOnly ? 'audio' : active.callType,
+        isIncoming: true,
+        missingMic: true,
+        missingCam: wantVideo && mediaRes.deniedCam,
+      });
+      return;
+    }
+
+    stopRingtone();
+    setCallQualityLabel('HD');
     setCallState((prev) => (prev ? { ...prev, status: 'connecting' } : null));
     sendWs('call:accept', {
       callId: active.callId,
       conversationId: active.conversationId,
       audioOnlyAccept: audioOnly,
     });
-    if (audioOnly) {
+    if (audioOnly || !mediaRes.stream || mediaRes.deniedCam) {
       sendWs('call:media-state', {
         callId: active.callId,
-        audioMuted: false,
-        videoOff: true,
+        audioMuted: mediaRes.deniedMic,
+        videoOff: audioOnly || mediaRes.deniedCam,
       });
     }
   };
@@ -2202,7 +2434,8 @@ export default function App() {
       await stopScreenShare();
     }
     const nextOff = !videoOff;
-    if (!nextOff && localStreamRef.current && localStreamRef.current.getVideoTracks().length === 0) {
+    if (!nextOff && (!localStreamRef.current || localStreamRef.current.getVideoTracks().length === 0)) {
+      if (!localStreamRef.current) localStreamRef.current = new MediaStream();
       try {
         const camStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: facingModeRef.current, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -2643,15 +2876,15 @@ export default function App() {
         </div>
       )}
       {showPermissionsSetup && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-4 sm:p-5 animate-slide-up">
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-4 sm:p-5 animate-slide-up max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center gap-2.5 mb-2">
               <div className="w-9 h-9 rounded-full bg-[#00A884]/15 text-[#00A884] flex items-center justify-center text-lg shrink-0">
                 🔔
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                  Quick Setup — Ready to Chat &amp; Call
+                  {adminPermPromptMsg ? 'Permissions Needed for Calls' : 'Quick Setup — Ready to Chat & Call'}
                 </h3>
                 <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
                   One-tap setup for smooth calls &amp; alerts
@@ -2659,11 +2892,49 @@ export default function App() {
               </div>
             </div>
 
-            <p className="text-xs text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed mb-3.5">
-              {mediaPermPrompted && notifPermission === 'default'
+            <p className="text-xs text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed mb-3">
+              {adminPermPromptMsg
+                ? adminPermPromptMsg
+                : mediaPermPrompted && notifPermission === 'default'
                 ? 'Camera & Microphone ready! Tap once below to allow Notifications & Bell alerts.'
                 : 'Allow Camera, Microphone & Notifications once so voice/video calls, voice notes, and Bell alerts work instantly.'}
             </p>
+
+            {/* Live Permission Status Pills */}
+            <div className="grid grid-cols-3 gap-1.5 mb-3 text-[11px] font-semibold">
+              {[
+                { label: '🎤 Mic', state: micPerm },
+                { label: '📷 Camera', state: camPerm },
+                { label: '🔔 Alerts', state: notifPermission },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className={`px-2 py-1.5 rounded-xl text-center border ${
+                    item.state === 'granted'
+                      ? 'bg-[#00A884]/15 border-[#00A884]/35 text-[#008069] dark:text-[#25D366]'
+                      : item.state === 'denied'
+                      ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  <div>{item.label}</div>
+                  <div className="text-[9.5px] opacity-85 mt-0.5">
+                    {item.state === 'granted' ? 'Allowed ✓' : item.state === 'denied' ? 'Blocked' : 'Tap Allow'}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {(micPerm === 'denied' || camPerm === 'denied' || notifPermission === 'denied') && (
+              <div className="mb-3 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-[#3B4A54] dark:text-[#D1D7DB] space-y-1">
+                <p className="font-semibold text-amber-700 dark:text-amber-300">
+                  How to turn ON blocked permissions:
+                </p>
+                <p>1. Tap the 🔒 Lock / Tune icon at the top-left of the browser address bar.</p>
+                <p>2. Open <strong>Permissions</strong> (or Site Settings) and turn ON Microphone, Camera &amp; Notifications.</p>
+                <p>3. Tap <strong>Continue &amp; Allow</strong> below to verify.</p>
+              </div>
+            )}
 
             <button
               type="button"
@@ -2675,6 +2946,8 @@ export default function App() {
                 ? 'Setting up...'
                 : mediaPermPrompted && notifPermission === 'default'
                 ? 'Allow Notifications 🔔'
+                : micPerm === 'denied' || camPerm === 'denied'
+                ? 'Check Again & Allow'
                 : 'Continue & Allow'}
             </button>
 
@@ -2684,6 +2957,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                setAdminPermPromptMsg(null);
                 setShowPermissionsSetup(false);
                 setPushDismissed(true);
               }}
@@ -3028,6 +3302,89 @@ export default function App() {
 
       {showMediaCheck && <MediaCheckModal onClose={() => setShowMediaCheck(false)} />}
 
+      {callPermModal && (
+        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-5 space-y-3.5 animate-slide-up">
+            <div>
+              <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                {callPermModal.missingMic ? 'Microphone Permission Required' : 'Camera Permission Needed'}
+              </h3>
+              <p className="text-xs text-[#54656F] dark:text-[#8696A0] mt-1">
+                {callPermModal.missingMic
+                  ? 'Please turn ON Microphone access so the other person can hear you clearly on this call.'
+                  : 'Camera is blocked on this device. Allow Camera for video call or switch to Voice Only.'}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-[#3B4A54] dark:text-[#D1D7DB] space-y-1">
+              <p className="font-semibold text-amber-700 dark:text-amber-300">
+                Kaise On Karein (How to enable):
+              </p>
+              <p>1. Browser bar me upar 🔒 Lock / Settings icon dabayein.</p>
+              <p>2. <strong>Permissions</strong> khol kar Microphone &amp; Camera ko <strong>Allow</strong> karein.</p>
+              <p>3. Niche <strong>Allow &amp; Retry Call</strong> dabayein.</p>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = callPermModal;
+                  setCallPermModal(null);
+                  if (target.isIncoming) {
+                    await handleAcceptIncomingCall(target.callType === 'audio');
+                  } else {
+                    await handleStartCallForConv(target.convId, target.callType);
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#00A884] hover:bg-[#029070] text-white text-sm font-semibold"
+              >
+                Allow &amp; Retry Call
+              </button>
+
+              {!callPermModal.missingMic && callPermModal.callType === 'video' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = callPermModal;
+                    setCallPermModal(null);
+                    if (target.isIncoming) {
+                      await handleAcceptIncomingCall(true, true);
+                    } else {
+                      await handleStartCallForConv(target.convId, 'audio', undefined, true);
+                    }
+                  }}
+                  className="w-full py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold"
+                >
+                  Continue with Voice Only
+                </button>
+              )}
+
+              {callPermModal.isIncoming && callPermModal.missingMic && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setCallPermModal(null);
+                    await handleAcceptIncomingCall(true, true);
+                  }}
+                  className="w-full py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold"
+                >
+                  Answer Listen-Only (No Mic)
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setCallPermModal(null)}
+                className="w-full py-1.5 text-xs text-[#667781] hover:text-[#111B21] dark:hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {callState && (
         <CallOverlay
           callState={callState}
@@ -3043,6 +3400,7 @@ export default function App() {
           audioDevices={audioDevices}
           selectedSinkId={selectedSinkId}
           callQuality={callQuality}
+          callQualityLabel={callQualityLabel}
           durationSec={callDurationSec}
           minimized={callMinimized}
           mediaWarning={mediaWarning}
@@ -3067,6 +3425,7 @@ export default function App() {
           onToggleRecording={handleToggleRecording}
           onSendReaction={handleSendCallReaction}
           onSendQuickMessage={handleSendQuickInCallMessage}
+          onOpenPermissionGuide={() => setShowPermissionsSetup(true)}
         />
       )}
 

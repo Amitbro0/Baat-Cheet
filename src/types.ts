@@ -1,3 +1,11 @@
+export interface UserPermissionSnapshot {
+  notifications: 'granted' | 'denied' | 'default' | 'unsupported';
+  microphone: 'granted' | 'denied' | 'prompt' | 'unknown';
+  camera: 'granted' | 'denied' | 'prompt' | 'unknown';
+  pushSubscribed: boolean;
+  updatedAt: number;
+}
+
 export interface UserProfile {
   id: string;
   handle: string;
@@ -13,6 +21,8 @@ export interface UserProfile {
   blockedUserIds?: string[];
   hiddenContactIds?: string[];
   hiddenConvIds?: string[];
+  permissions?: UserPermissionSnapshot;
+  forcePermissionPromptAt?: number;
 }
 
 export interface Conversation {

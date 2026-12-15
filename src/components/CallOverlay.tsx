@@ -85,6 +85,7 @@ interface CallOverlayProps {
   onToggleRecording: () => void;
   onSendReaction: (emoji: string) => void;
   onSendQuickMessage: (text: string) => void;
+  onOpenPermissionGuide?: () => void;
 }
 
 const CALL_REACTIONS = ['👍', '❤️', '😂', '👏', '🔥', '🎉'];
@@ -241,6 +242,7 @@ export function CallOverlay({
   onToggleRecording,
   onSendReaction,
   onSendQuickMessage,
+  onOpenPermissionGuide,
 }: CallOverlayProps) {
   const [showMoreTray, setShowMoreTray] = useState(false);
   const [showInCallChat, setShowInCallChat] = useState(false);
@@ -550,7 +552,7 @@ export function CallOverlay({
       ))}
 
       {/* Top Bar */}
-      <div className="relative z-20 flex items-center justify-between px-4 sm:px-6 py-3.5 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+      <div className="relative z-20 flex items-center justify-between px-4 sm:px-6 py-3.5 safe-pt bg-gradient-to-b from-black/80 via-black/40 to-transparent">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -663,9 +665,20 @@ export function CallOverlay({
 
       {/* Warning banner if camera/mic had a fallback */}
       {mediaWarning && (
-        <div className="relative z-20 mx-auto max-w-md px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-100 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{mediaWarning}</span>
+        <div className="relative z-20 mx-auto max-w-md px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-100 text-xs flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{mediaWarning}</span>
+          </div>
+          {onOpenPermissionGuide && (
+            <button
+              type="button"
+              onClick={onOpenPermissionGuide}
+              className="px-2.5 py-1 rounded-lg bg-amber-400 text-[#111B21] font-semibold text-[11px] shrink-0 hover:bg-amber-300"
+            >
+              Allow / Guide
+            </button>
+          )}
         </div>
       )}
 
