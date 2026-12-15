@@ -52,6 +52,7 @@ import {
 import type { CallRecord, ChatMessage, Conversation, DeviceSession, StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
 import { formatCallDuration, formatLastSeen, formatListTime, formatMessageTime } from '../utils/format';
+import { sanitizeMediaUrl } from '../utils/media';
 
 export type SidebarTab = 'chats' | 'status' | 'communities' | 'calls' | 'contacts' | 'settings';
 
@@ -882,9 +883,9 @@ export function Sidebar({
                               : undefined
                           }
                         >
-                          {latest.kind === 'image' && latest.mediaUrl && (
+                          {latest.kind === 'image' && sanitizeMediaUrl(latest.mediaUrl) && (
                             <img
-                              src={latest.mediaUrl}
+                              src={sanitizeMediaUrl(latest.mediaUrl)}
                               alt={author?.name || 'Status'}
                               className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform"
                             />

@@ -145,6 +145,134 @@ async function hashPin(userId: string, pin: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isSafeObjectKey(key: string): boolean {
+  return Boolean(key) && !UNSAFE_OBJECT_KEYS.has(key);
+}
+
+async function timingSafeEqualStr(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(da);
+  const bb = new Uint8Array(db);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < ba.length; i++) {
+    diff |= ba[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function isSafePushEndpoint(raw: string): boolean {
+  if (!raw || raw.length > 1000) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return false;
+  }
+  if (host.startsWith('[') || host.includes(':')) return false;
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      a >= 224
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const MAX_MEDIA_URL_LEN = 1_150_000;
+const DANGEROUS_DATA_MIME_RE =
+  /^(text\/html|application\/xhtml\+xml|image\/svg\+xml|text\/javascript|application\/(x-)?javascript|application\/ecmascript|text\/xml|application\/xml)$/i;
+const SAFE_MEDIA_MIME_RE =
+  /^(image\/(png|jpeg|jpg|webp|gif|avif|bmp)|video\/(mp4|webm|quicktime|ogg|3gpp|x-matroska)|audio\/(webm|ogg|mpeg|mp3|mp4|wav|aac|x-m4a|m4a|flac))$/i;
+
+function isSafeMediaUrl(raw: string, allowDocumentData = false): boolean {
+  if (!raw || typeof raw !== 'string' || raw.length > MAX_MEDIA_URL_LEN) return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) {
+    return (
+      trimmed.length <= 512 &&
+      !trimmed.includes('..') &&
+      !/[\x00-\x1f]/.test(trimmed)
+    );
+  }
+  if (/^https:\/\//i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      return u.protocol === 'https:' && trimmed.length <= 2048;
+    } catch {
+      return false;
+    }
+  }
+  if (/^data:/i.test(trimmed)) {
+    const lower = trimmed.slice(0, 200).toLowerCase();
+    const b64Idx = lower.indexOf(';base64,');
+    if (b64Idx === -1) return false;
+    const mimeAndParams = lower.slice(5, b64Idx);
+    const mime = mimeAndParams.split(';')[0].trim();
+    if (!mime || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime)) return false;
+    if (DANGEROUS_DATA_MIME_RE.test(mime)) return false;
+    if (!allowDocumentData && !SAFE_MEDIA_MIME_RE.test(mime)) return false;
+    if (
+      allowDocumentData &&
+      (mime.includes('html') ||
+        mime.includes('svg') ||
+        mime.includes('script') ||
+        mime === 'text/xml' ||
+        mime === 'application/xml')
+    ) {
+      return false;
+    }
+    const b64Payload = trimmed.slice(b64Idx + 8);
+    return b64Payload.length > 0 && /^[A-Za-z0-9+/=]+$/.test(b64Payload);
+  }
+  return false;
+}
+
+function sanitizePublicUser(u: UserProfile): UserProfile {
+  return {
+    id: u.id,
+    handle: u.handle,
+    code: u.code,
+    name: u.name,
+    about: u.about,
+    avatarUrl: u.avatarUrl && isSafeMediaUrl(u.avatarUrl) ? u.avatarUrl : undefined,
+    avatarColor: u.avatarColor,
+    online: u.online,
+    lastSeen: u.lastSeen,
+    suspended: u.suspended,
+    hiddenFromDirectory: u.hiddenFromDirectory,
+  };
+}
+
 export class BaatCheetHub extends DurableObject<Env> {
   private store: StoreData = {
     users: {},
@@ -172,7 +300,46 @@ export class BaatCheetHub extends DurableObject<Env> {
   };
   private activityLogs: ActivityLog[] = [];
   private activeCalls = new Map<string, CallRecord>();
+  private authFailures = new Map<string, { count: number; resetAt: number; lockedUntil: number }>();
   private initialized = false;
+
+  private checkAuthRateLimit(key: string): number {
+    const now = Date.now();
+    const rec = this.authFailures.get(key);
+    if (!rec) return 0;
+    if (rec.lockedUntil > now) {
+      return Math.ceil((rec.lockedUntil - now) / 1000);
+    }
+    if (rec.resetAt <= now) {
+      this.authFailures.delete(key);
+      return 0;
+    }
+    return 0;
+  }
+
+  private recordAuthFailure(key: string, maxAttempts = 8): number {
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000;
+    if (this.authFailures.size > 2000) {
+      const firstKey = this.authFailures.keys().next().value;
+      if (firstKey) this.authFailures.delete(firstKey);
+    }
+    const existing = this.authFailures.get(key);
+    const rec =
+      existing && existing.resetAt > now
+        ? existing
+        : { count: 0, resetAt: now + windowMs, lockedUntil: 0 };
+    rec.count += 1;
+    if (rec.count >= maxAttempts) {
+      rec.lockedUntil = now + windowMs;
+    }
+    this.authFailures.set(key, rec);
+    return rec.lockedUntil > now ? Math.ceil((rec.lockedUntil - now) / 1000) : 0;
+  }
+
+  private clearAuthFailure(key: string) {
+    this.authFailures.delete(key);
+  }
 
   private ensureInit() {
     if (this.initialized) return;
@@ -326,6 +493,7 @@ export class BaatCheetHub extends DurableObject<Env> {
     payload: Record<string, unknown>
   ): Promise<'ok' | 'gone' | 'error'> {
     try {
+      if (!isSafePushEndpoint(sub.endpoint)) return 'gone';
       const vapid = await this.getOrCreateVapidKeys();
       const endpointUrl = new URL(sub.endpoint);
       const aud = endpointUrl.origin;
@@ -413,6 +581,7 @@ export class BaatCheetHub extends DurableObject<Env> {
       const body = concatBytes(header, ciphertext);
       const res = await fetch(sub.endpoint, {
         method: 'POST',
+        redirect: 'manual',
         headers: {
           Authorization: `vapid t=${jwt}, k=${vapid.publicKeyB64}`,
           'Content-Encoding': 'aes128gcm',
@@ -478,7 +647,7 @@ export class BaatCheetHub extends DurableObject<Env> {
       const fromUser = this.store.users[call.callerId];
       const conversation = this.store.conversations[call.conversationId];
       if (fromUser && conversation) {
-        out.push({ call, fromUser, conversation });
+        out.push({ call, fromUser: sanitizePublicUser(fromUser), conversation });
       }
     }
     if (changed) this.saveActiveCalls();
@@ -494,7 +663,7 @@ export class BaatCheetHub extends DurableObject<Env> {
       return true;
     }
     const perDevice = this.deviceTokens[userId];
-    if (perDevice && deviceId && perDevice[deviceId]) {
+    if (perDevice && deviceId && isSafeObjectKey(deviceId) && Object.prototype.hasOwnProperty.call(perDevice, deviceId)) {
       return token === perDevice[deviceId];
     }
     if (perDevice && Object.values(perDevice).includes(token)) {
@@ -577,9 +746,9 @@ export class BaatCheetHub extends DurableObject<Env> {
         for (const mid of conv.memberIds) convPartnerIds.add(mid);
       }
     }
-    return Object.values(this.store.users).filter(
-      (u) => u.id === userId || !u.hiddenFromDirectory || convPartnerIds.has(u.id)
-    );
+    return Object.values(this.store.users)
+      .filter((u) => u.id === userId || !u.hiddenFromDirectory || convPartnerIds.has(u.id))
+      .map((u) => (u.id === userId ? u : sanitizePublicUser(u)));
   }
 
   private verifyAdminAuth(request: Request): boolean {
@@ -875,34 +1044,52 @@ export class BaatCheetHub extends DurableObject<Env> {
         if (!rawHandle) {
           return { ok: false, message: 'Please enter your username or mobile number.', status: 400 };
         }
+        const rawHandleKey = `pin:${rawHandle.toLowerCase()}`;
+        if (this.checkAuthRateLimit(rawHandleKey) > 0) {
+          return {
+            ok: false,
+            message: 'Too many failed PIN attempts. Please wait a few minutes and try again.',
+            status: 429,
+          };
+        }
         const found = this.findUserByHandleOrCode(rawHandle);
         if (!found) {
+          this.recordAuthFailure(rawHandleKey, 8);
           return {
             ok: false,
             message: 'No account found with that username or mobile number.',
             status: 404,
           };
         }
+        const userLockKey = `pin:${found.id}`;
+        if (this.checkAuthRateLimit(userLockKey) > 0) {
+          return {
+            ok: false,
+            message: 'Too many failed PIN attempts. Please wait a few minutes and try again.',
+            status: 429,
+          };
+        }
         const storedHash = this.pinHashes[found.id];
         if (storedHash) {
           const candidateHash = await hashPin(found.id, rawPin);
-          if (candidateHash !== storedHash) {
+          const matched = await timingSafeEqualStr(candidateHash, storedHash);
+          if (!matched) {
+            this.recordAuthFailure(rawHandleKey, 8);
+            this.recordAuthFailure(userLockKey, 8);
             return {
               ok: false,
               message: 'Incorrect PIN / Password. Please try again.',
               status: 401,
             };
           }
+          this.clearAuthFailure(rawHandleKey);
+          this.clearAuthFailure(userLockKey);
         } else {
-          if (rawPin.length < 4) {
-            return {
-              ok: false,
-              message: 'Please enter a 4+ character PIN to protect this account.',
-              status: 400,
-            };
-          }
-          this.pinHashes[found.id] = await hashPin(found.id, rawPin);
-          this.savePinHashes();
+          return {
+            ok: false,
+            message: 'PIN is not configured for this account. Please contact Admin to reset your PIN.',
+            status: 403,
+          };
         }
         if (found.suspended) {
           return {
@@ -1075,11 +1262,13 @@ export class BaatCheetHub extends DurableObject<Env> {
           };
         }
 
+        const rawNewId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
         const newId =
-          typeof payload.userId === 'string' &&
-          payload.userId.trim() &&
-          !this.store.users[payload.userId.trim()]
-            ? payload.userId.trim()
+          rawNewId &&
+          isSafeObjectKey(rawNewId) &&
+          /^[a-zA-Z0-9_-]{6,64}$/.test(rawNewId) &&
+          !this.store.users[rawNewId]
+            ? rawNewId
             : crypto.randomUUID();
         const name =
           typeof payload.name === 'string' && payload.name.trim()
@@ -1089,7 +1278,10 @@ export class BaatCheetHub extends DurableObject<Env> {
           typeof payload.about === 'string' && payload.about.trim()
             ? payload.about.trim().slice(0, 120)
             : 'Hey there! I am using BaatCheet.';
-        const avatarUrl = typeof payload.avatarUrl === 'string' ? payload.avatarUrl : undefined;
+        const avatarUrl =
+          typeof payload.avatarUrl === 'string' && isSafeMediaUrl(payload.avatarUrl)
+            ? payload.avatarUrl.trim()
+            : undefined;
         const avatarColor =
           typeof payload.avatarColor === 'string'
             ? payload.avatarColor
@@ -1115,10 +1307,8 @@ export class BaatCheetHub extends DurableObject<Env> {
         this.logActivity('user:register', `${user.name} (${user.code})`, 'Created new account');
       }
 
-      const deviceId =
-        typeof payload.deviceId === 'string' && payload.deviceId.trim()
-          ? payload.deviceId.trim()
-          : crypto.randomUUID();
+      const rawDevId = typeof payload.deviceId === 'string' ? payload.deviceId.trim().slice(0, 80) : '';
+      const deviceId = rawDevId && isSafeObjectKey(rawDevId) ? rawDevId : crypto.randomUUID();
       const deviceName =
         typeof payload.deviceName === 'string' && payload.deviceName.trim()
           ? payload.deviceName.trim().slice(0, 60)
@@ -1310,14 +1500,15 @@ export class BaatCheetHub extends DurableObject<Env> {
       };
       const uid = typeof body.userId === 'string' ? body.userId.trim() : '';
       const tok = typeof body.sessionToken === 'string' ? body.sessionToken : '';
-      const devId = typeof body.deviceId === 'string' && body.deviceId.trim() ? body.deviceId.trim() : 'default';
-      if (!uid || !this.store.users[uid] || !this.isValidSessionToken(uid, tok, devId)) {
+      const rawDevId = typeof body.deviceId === 'string' && body.deviceId.trim() ? body.deviceId.trim().slice(0, 80) : 'default';
+      const devId = isSafeObjectKey(rawDevId) ? rawDevId : '';
+      if (!devId || !uid || !this.store.users[uid] || !this.isValidSessionToken(uid, tok, devId)) {
         return Response.json({ ok: false }, { status: 401 });
       }
-      const endpoint = body.subscription?.endpoint;
-      const p256dh = body.subscription?.keys?.p256dh;
-      const auth = body.subscription?.keys?.auth;
-      if (!endpoint || !p256dh || !auth) {
+      const endpoint = typeof body.subscription?.endpoint === 'string' ? body.subscription.endpoint.trim() : '';
+      const p256dh = typeof body.subscription?.keys?.p256dh === 'string' ? body.subscription.keys.p256dh.trim() : '';
+      const auth = typeof body.subscription?.keys?.auth === 'string' ? body.subscription.keys.auth.trim() : '';
+      if (!endpoint || !p256dh || !auth || !isSafePushEndpoint(endpoint) || p256dh.length > 256 || auth.length > 128) {
         return Response.json({ ok: false, error: 'Invalid push subscription' }, { status: 400 });
       }
       if (!this.pushSubscriptions[uid]) this.pushSubscriptions[uid] = {};
@@ -1377,14 +1568,26 @@ export class BaatCheetHub extends DurableObject<Env> {
     }
 
     if (url.pathname === '/api/admin/login' && request.method === 'POST') {
+      const ipKey = request.headers.get('CF-Connecting-IP') || 'global';
+      const adminRateKey = `admin:${ipKey}`;
+      if (this.checkAuthRateLimit(adminRateKey) > 0) {
+        return Response.json(
+          { ok: false, error: 'Too many failed attempts. Please wait a few minutes.' },
+          { status: 429 }
+        );
+      }
       const body = (await request.json().catch(() => ({}))) as { password?: string };
       const adminKey = this.env.ADMIN_KEY?.trim();
       if (!adminKey) {
         return Response.json({ ok: false, error: 'ADMIN_KEY secret is not configured.' }, { status: 500 });
       }
-      if (!body.password || body.password !== adminKey) {
+      const provided = typeof body.password === 'string' ? body.password : '';
+      const matched = Boolean(provided) && (await timingSafeEqualStr(provided, adminKey));
+      if (!matched) {
+        this.recordAuthFailure(adminRateKey, 6);
         return Response.json({ ok: false, error: 'Invalid Admin Password.' }, { status: 401 });
       }
+      this.clearAuthFailure(adminRateKey);
       const token = crypto.randomUUID();
       this.adminTokens[token] = Date.now() + 24 * 60 * 60 * 1000;
       this.saveAdminTokens();
@@ -1522,10 +1725,11 @@ export class BaatCheetHub extends DurableObject<Env> {
 
         user.hiddenFromDirectory = Boolean(body.hiddenFromDirectory);
         this.saveUsers();
+        this.sendToUser(user.id, 'user:updated', { user });
         if (user.hiddenFromDirectory) {
           this.broadcastAll('user:hidden', { userId: user.id }, user.id);
         } else {
-          this.broadcastAll('user:updated', { user });
+          this.broadcastAll('user:updated', { user: sanitizePublicUser(user) }, user.id);
         }
         this.logActivity(
           'admin:directory',
@@ -1557,7 +1761,8 @@ export class BaatCheetHub extends DurableObject<Env> {
           user.online = false;
           this.saveUsers();
         }
-        this.broadcastAll('user:updated', { user });
+        this.sendToUser(user.id, 'user:updated', { user });
+        this.broadcastAll('user:updated', { user: sanitizePublicUser(user) }, user.id);
         this.logActivity(
           'admin:suspend',
           'Admin',
@@ -1668,7 +1873,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         );
       }
       if (result.broadcastNewOrOnline) {
-        this.broadcastAll('user:updated', { user: result.user }, result.user.id);
+        this.broadcastAll('user:updated', { user: sanitizePublicUser(result.user) }, result.user.id);
       }
       return Response.json({ ok: true, ...result.readyPayload });
     }
@@ -1689,16 +1894,27 @@ export class BaatCheetHub extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     this.ensureInit();
+    const byteLen = typeof message === 'string' ? message.length : message.byteLength;
+    if (byteLen > 1_500_000) {
+      return;
+    }
     const rawText = typeof message === 'string' ? message : new TextDecoder().decode(message);
 
-    let parsed: { event: string; payload?: Record<string, unknown> };
+    let parsed: { event?: unknown; payload?: unknown };
     try {
       parsed = JSON.parse(rawText);
     } catch {
       return;
     }
 
-    const { event, payload = {} } = parsed;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.event !== 'string') {
+      return;
+    }
+    const event = parsed.event;
+    const payload: Record<string, unknown> =
+      parsed.payload && typeof parsed.payload === 'object' && !Array.isArray(parsed.payload)
+        ? (parsed.payload as Record<string, unknown>)
+        : {};
     const preAtt = this.getWsAttachment(ws);
     if (preAtt.userId && event !== 'auth:register') {
       const active = this.activeSessions[preAtt.userId];
@@ -1790,7 +2006,7 @@ export class BaatCheetHub extends DurableObject<Env> {
       });
 
       if (result.broadcastNewOrOnline) {
-        this.broadcastAll('user:updated', { user: result.user }, result.user.id);
+        this.broadcastAll('user:updated', { user: sanitizePublicUser(result.user) }, result.user.id);
       }
       return;
     }
@@ -1905,7 +2121,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         me.online = false;
         me.lastSeen = Date.now();
         this.saveUsers();
-        this.broadcastAll('user:updated', { user: me }, currentUserId);
+        this.broadcastAll('user:updated', { user: sanitizePublicUser(me) }, currentUserId);
       } else {
         this.sendToUser(currentUserId, 'devices:updated', {
           devices: this.getDevicesForUser(currentUserId),
@@ -1965,7 +2181,11 @@ export class BaatCheetHub extends DurableObject<Env> {
         me.about = payload.about.trim().slice(0, 120) || 'Hey there! I am using BaatCheet.';
       }
       if (payload.avatarUrl !== undefined) {
-        me.avatarUrl = typeof payload.avatarUrl === 'string' && payload.avatarUrl ? payload.avatarUrl : undefined;
+        if (payload.avatarUrl === '' || payload.avatarUrl === null) {
+          me.avatarUrl = undefined;
+        } else if (typeof payload.avatarUrl === 'string' && isSafeMediaUrl(payload.avatarUrl)) {
+          me.avatarUrl = payload.avatarUrl.trim();
+        }
       }
       if (typeof payload.avatarColor === 'string') {
         me.avatarColor = payload.avatarColor;
@@ -1975,7 +2195,8 @@ export class BaatCheetHub extends DurableObject<Env> {
         this.savePinHashes();
       }
       this.saveUsers();
-      this.broadcastAll('user:updated', { user: me });
+      this.sendToUser(currentUserId, 'user:updated', { user: me });
+      this.broadcastAll('user:updated', { user: sanitizePublicUser(me) }, currentUserId);
       this.sendToUser(currentUserId, 'profile:saved', { user: me });
       return;
     }
@@ -2264,6 +2485,12 @@ export class BaatCheetHub extends DurableObject<Env> {
       const messageId = payload.messageId ? String(payload.messageId) : undefined;
       const conv = this.store.conversations[conversationId];
       if (!conv || !conv.memberIds.includes(currentUserId)) return;
+      if (messageId) {
+        const existsInConv = (this.store.messages[conversationId] || []).some(
+          (m) => m.id === messageId
+        );
+        if (!existsInConv) return;
+      }
       conv.pinnedMessageId = conv.pinnedMessageId === messageId ? undefined : messageId;
       this.saveConversations();
       for (const memberId of conv.memberIds) {
@@ -2288,7 +2515,10 @@ export class BaatCheetHub extends DurableObject<Env> {
         }
       }
 
-      const msgId = typeof payload.id === 'string' && payload.id ? payload.id : crypto.randomUUID();
+      const msgId =
+        typeof payload.id === 'string' && payload.id.trim()
+          ? payload.id.trim().slice(0, 80)
+          : crypto.randomUUID();
       const existingList = this.store.messages[conversationId] || [];
       if (existingList.some((m) => m.id === msgId)) return;
 
@@ -2297,6 +2527,92 @@ export class BaatCheetHub extends DurableObject<Env> {
         ? payload.kind
         : 'text') as ChatMessage['kind'];
 
+      let safeMediaUrl: string | undefined;
+      if (typeof payload.mediaUrl === 'string' && payload.mediaUrl.trim()) {
+        const candidateUrl = payload.mediaUrl.trim();
+        if (!isSafeMediaUrl(candidateUrl, kind === 'file')) {
+          this.sendToUser(currentUserId, 'msg:rejected', {
+            id: msgId,
+            reason: 'Unsupported or unsafe media attachment.',
+          });
+          return;
+        }
+        safeMediaUrl = candidateUrl;
+      }
+
+      let safeLocation: ChatMessage['location'] | undefined;
+      if (payload.location && typeof payload.location === 'object') {
+        const loc = payload.location as Record<string, unknown>;
+        const lat = Number(loc.lat);
+        const lng = Number(loc.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+          safeLocation = {
+            lat,
+            lng,
+            label: typeof loc.label === 'string' ? loc.label.trim().slice(0, 120) : undefined,
+            address: typeof loc.address === 'string' ? loc.address.trim().slice(0, 240) : undefined,
+          };
+        }
+      }
+      if (kind === 'location' && !safeLocation) return;
+
+      let safePoll: ChatMessage['poll'] | undefined;
+      if (payload.poll && typeof payload.poll === 'object') {
+        const p = payload.poll as Record<string, unknown>;
+        if (typeof p.question === 'string' && Array.isArray(p.options)) {
+          const cleanOptions = p.options
+            .slice(0, 12)
+            .filter((o): o is Record<string, unknown> => Boolean(o) && typeof o === 'object')
+            .map((o, idx) => ({
+              id: typeof o.id === 'string' && o.id.trim() ? o.id.trim().slice(0, 40) : `opt_${idx + 1}`,
+              text: typeof o.text === 'string' ? o.text.trim().slice(0, 100) : '',
+              voterIds: [],
+            }))
+            .filter((o) => o.text.length > 0);
+          if (p.question.trim() && cleanOptions.length >= 2) {
+            safePoll = {
+              question: p.question.trim().slice(0, 200),
+              allowMultiple: Boolean(p.allowMultiple),
+              options: cleanOptions,
+            };
+          }
+        }
+      }
+      if (kind === 'poll' && !safePoll) return;
+
+      let safeContact: ChatMessage['contact'] | undefined;
+      if (payload.contact && typeof payload.contact === 'object') {
+        const c = payload.contact as Record<string, unknown>;
+        const cAvatar = typeof c.avatarUrl === 'string' && isSafeMediaUrl(c.avatarUrl) ? c.avatarUrl.trim() : undefined;
+        if (typeof c.name === 'string' && c.name.trim()) {
+          safeContact = {
+            userId: typeof c.userId === 'string' ? c.userId.trim().slice(0, 80) : undefined,
+            name: c.name.trim().slice(0, 60),
+            handle: typeof c.handle === 'string' ? c.handle.trim().slice(0, 60) : '',
+            code: typeof c.code === 'string' ? c.code.trim().slice(0, 40) : '',
+            about: typeof c.about === 'string' ? c.about.trim().slice(0, 120) : undefined,
+            avatarUrl: cAvatar,
+            avatarColor: typeof c.avatarColor === 'string' ? c.avatarColor.slice(0, 30) : '#00A884',
+          };
+        }
+      }
+
+      let safeReplyTo: ChatMessage['replyTo'] | undefined;
+      if (payload.replyTo && typeof payload.replyTo === 'object') {
+        const r = payload.replyTo as Record<string, unknown>;
+        if (typeof r.id === 'string' && r.id.trim()) {
+          safeReplyTo = {
+            id: r.id.trim().slice(0, 80),
+            senderId: typeof r.senderId === 'string' ? r.senderId.trim().slice(0, 80) : '',
+            senderName: typeof r.senderName === 'string' ? r.senderName.trim().slice(0, 60) : '',
+            text: typeof r.text === 'string' ? r.text.slice(0, 240) : '',
+            kind: (allowedKinds.includes(String(r.kind)) ? r.kind : 'text') as ChatMessage['kind'],
+          };
+        }
+      }
+
+      const now = Date.now();
+      const maxExpire = now + 30 * 24 * 60 * 60 * 1000;
       const deliveredTo = conv.memberIds.filter((uid) => uid === currentUserId || this.isUserOnline(uid));
       const readBy = [currentUserId];
 
@@ -2306,24 +2622,37 @@ export class BaatCheetHub extends DurableObject<Env> {
         senderId: currentUserId,
         senderName: me.name,
         kind,
-        text: typeof payload.text === 'string' ? payload.text : undefined,
-        mediaUrl: typeof payload.mediaUrl === 'string' ? payload.mediaUrl : undefined,
-        fileName: typeof payload.fileName === 'string' ? payload.fileName : undefined,
-        fileSize: typeof payload.fileSize === 'number' ? payload.fileSize : undefined,
-        audioDuration: typeof payload.audioDuration === 'number' ? payload.audioDuration : undefined,
+        text: typeof payload.text === 'string' ? payload.text.slice(0, 8000) : undefined,
+        mediaUrl: safeMediaUrl,
+        fileName:
+          typeof payload.fileName === 'string'
+            ? payload.fileName.replace(/[\r\n\x00-\x1f]/g, '').slice(0, 140)
+            : undefined,
+        fileSize:
+          typeof payload.fileSize === 'number' && Number.isFinite(payload.fileSize) && payload.fileSize >= 0
+            ? Math.min(payload.fileSize, 50 * 1024 * 1024)
+            : undefined,
+        audioDuration:
+          typeof payload.audioDuration === 'number' &&
+          Number.isFinite(payload.audioDuration) &&
+          payload.audioDuration >= 0
+            ? Math.min(payload.audioDuration, 3600)
+            : undefined,
         viewOnce: Boolean(payload.viewOnce) && (kind === 'image' || kind === 'video'),
         viewedOnceBy: [],
         scratch: Boolean(payload.scratch),
         scratchedBy: Boolean(payload.scratch) ? [currentUserId] : [],
         whisper: Boolean(payload.whisper),
         expiresAt:
-          typeof payload.expiresAt === 'number' && payload.expiresAt > Date.now()
-            ? payload.expiresAt
+          typeof payload.expiresAt === 'number' &&
+          Number.isFinite(payload.expiresAt) &&
+          payload.expiresAt > now
+            ? Math.min(payload.expiresAt, maxExpire)
             : undefined,
-        poll: payload.poll as ChatMessage['poll'],
-        location: payload.location as ChatMessage['location'],
-        contact: payload.contact as ChatMessage['contact'],
-        replyTo: payload.replyTo as ChatMessage['replyTo'],
+        poll: safePoll,
+        location: safeLocation,
+        contact: safeContact,
+        replyTo: safeReplyTo,
         forwarded: Boolean(payload.forwarded),
         reactions: {},
         deletedFor: [],
@@ -2548,15 +2877,29 @@ export class BaatCheetHub extends DurableObject<Env> {
     if (event === 'msg:react') {
       const conversationId = String(payload.conversationId || '');
       const messageId = String(payload.messageId || '');
-      const emoji = String(payload.emoji || '');
+      const emoji = typeof payload.emoji === 'string' ? payload.emoji.trim() : '';
       const conv = this.store.conversations[conversationId];
-      if (!conv || !conv.memberIds.includes(currentUserId) || !emoji) return;
+      if (
+        !conv ||
+        !conv.memberIds.includes(currentUserId) ||
+        !emoji ||
+        emoji.length > 16 ||
+        !isSafeObjectKey(emoji)
+      ) {
+        return;
+      }
 
       const msg = (this.store.messages[conversationId] || []).find((m) => m.id === messageId);
       if (!msg) return;
 
       if (!msg.reactions) msg.reactions = {};
-      const usersForEmoji = new Set(msg.reactions[emoji] || []);
+      if (!Object.prototype.hasOwnProperty.call(msg.reactions, emoji) && Object.keys(msg.reactions).length >= 20) {
+        return;
+      }
+      const existingReactors = Object.prototype.hasOwnProperty.call(msg.reactions, emoji)
+        ? msg.reactions[emoji]
+        : [];
+      const usersForEmoji = new Set(existingReactors || []);
       if (usersForEmoji.has(currentUserId)) {
         usersForEmoji.delete(currentUserId);
       } else {
@@ -2666,14 +3009,23 @@ export class BaatCheetHub extends DurableObject<Env> {
 
     if (event === 'status:create') {
       const kind = payload.kind === 'image' ? 'image' : 'text';
+      let safeMediaUrl: string | undefined;
+      if (kind === 'image') {
+        if (typeof payload.mediaUrl !== 'string' || !isSafeMediaUrl(payload.mediaUrl)) {
+          return;
+        }
+        safeMediaUrl = payload.mediaUrl.trim();
+      }
+      const rawBg = typeof payload.bgColor === 'string' ? payload.bgColor.trim() : '';
+      const bgColor = /^#[0-9a-fA-F]{3,8}$/.test(rawBg) ? rawBg : '#008069';
       const now = Date.now();
       const post: StatusPost = {
         id: crypto.randomUUID(),
         userId: currentUserId,
         kind,
         text: typeof payload.text === 'string' ? payload.text.slice(0, 280) : undefined,
-        bgColor: typeof payload.bgColor === 'string' ? payload.bgColor : '#008069',
-        mediaUrl: typeof payload.mediaUrl === 'string' ? payload.mediaUrl : undefined,
+        bgColor,
+        mediaUrl: safeMediaUrl,
         caption: typeof payload.caption === 'string' ? payload.caption.slice(0, 140) : undefined,
         viewedBy: [currentUserId],
         createdAt: now,
@@ -2756,7 +3108,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           anyOnline = true;
           this.sendToUser(tid, 'user:nudged', {
             conversationId,
-            fromUser: me,
+            fromUser: sanitizePublicUser(me),
             time: now,
           });
         }
@@ -2853,7 +3205,7 @@ export class BaatCheetHub extends DurableObject<Env> {
       for (const targetId of onlineCallees) {
         this.sendToUser(targetId, 'call:incoming', {
           call,
-          fromUser: me,
+          fromUser: sanitizePublicUser(me),
           conversation: conv,
         });
       }
@@ -2877,7 +3229,7 @@ export class BaatCheetHub extends DurableObject<Env> {
     if (event === 'call:accept') {
       const callId = String(payload.callId || '');
       const call = this.activeCalls.get(callId);
-      if (!call) return;
+      if (!call || !call.calleeIds.includes(currentUserId)) return;
 
       if (!call.answeredAt) {
         call.status = 'active';
@@ -2885,10 +3237,11 @@ export class BaatCheetHub extends DurableObject<Env> {
         this.saveActiveCalls();
       }
 
+      const publicMe = sanitizePublicUser(me);
       this.sendToUser(call.callerId, 'call:accepted', {
         callId,
         byUserId: currentUserId,
-        byUser: me,
+        byUser: publicMe,
         audioOnlyAccept: Boolean(payload.audioOnlyAccept),
       });
       for (const cid of call.calleeIds) {
@@ -2896,7 +3249,7 @@ export class BaatCheetHub extends DurableObject<Env> {
           this.sendToUser(cid, 'call:accepted', {
             callId,
             byUserId: currentUserId,
-            byUser: me,
+            byUser: publicMe,
             audioOnlyAccept: Boolean(payload.audioOnlyAccept),
           });
         }
@@ -2907,8 +3260,9 @@ export class BaatCheetHub extends DurableObject<Env> {
     if (event === 'call:reject') {
       const callId = String(payload.callId || '');
       const call = this.activeCalls.get(callId);
-      if (!call) return;
+      if (!call || !call.calleeIds.includes(currentUserId)) return;
 
+      const reason = typeof payload.reason === 'string' ? payload.reason.trim().slice(0, 60) : 'Declined';
       if (call.calleeIds.length <= 1) {
         call.status = 'declined';
         call.endedAt = Date.now();
@@ -2918,7 +3272,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         this.sendToUser(call.callerId, 'call:rejected', {
           callId,
           byUserId: currentUserId,
-          reason: typeof payload.reason === 'string' ? payload.reason : 'Declined',
+          reason: reason || 'Declined',
         });
       } else {
         this.sendToUser(call.callerId, 'call:rejected', {
@@ -2933,7 +3287,7 @@ export class BaatCheetHub extends DurableObject<Env> {
     if (event === 'call:end') {
       const callId = String(payload.callId || '');
       const call = this.activeCalls.get(callId);
-      if (!call) return;
+      if (!call || (call.callerId !== currentUserId && !call.calleeIds.includes(currentUserId))) return;
 
       const now = Date.now();
       call.endedAt = now;
@@ -2959,11 +3313,20 @@ export class BaatCheetHub extends DurableObject<Env> {
     }
 
     if (event === 'webrtc:offer' || event === 'webrtc:answer' || event === 'webrtc:ice-candidate') {
+      const callId = String(payload.callId || '');
       const toUserId = String(payload.toUserId || '');
-      if (!toUserId) return;
+      if (!callId || !toUserId || toUserId === currentUserId) return;
+      const call = this.activeCalls.get(callId);
+      if (!call) return;
+      const participants = [call.callerId, ...call.calleeIds];
+      if (!participants.includes(currentUserId) || !participants.includes(toUserId)) return;
+
       this.sendToUser(toUserId, event, {
-        ...payload,
+        callId,
+        toUserId,
         fromUserId: currentUserId,
+        sdp: event === 'webrtc:ice-candidate' ? undefined : payload.sdp,
+        candidate: event === 'webrtc:ice-candidate' ? payload.candidate : undefined,
       });
       return;
     }
@@ -2971,7 +3334,7 @@ export class BaatCheetHub extends DurableObject<Env> {
     if (event === 'call:media-state') {
       const callId = String(payload.callId || '');
       const call = this.activeCalls.get(callId);
-      if (!call) return;
+      if (!call || (call.callerId !== currentUserId && !call.calleeIds.includes(currentUserId))) return;
       const targets = [call.callerId, ...call.calleeIds].filter((id) => id !== currentUserId);
       for (const tid of targets) {
         this.sendToUser(tid, 'call:media-state', {
@@ -2988,9 +3351,15 @@ export class BaatCheetHub extends DurableObject<Env> {
 
     if (event === 'call:reaction') {
       const callId = String(payload.callId || '');
-      const emoji = String(payload.emoji || '');
+      const emoji = typeof payload.emoji === 'string' ? payload.emoji.trim().slice(0, 16) : '';
       const call = this.activeCalls.get(callId);
-      if (!call || !emoji) return;
+      if (
+        !call ||
+        !emoji ||
+        (call.callerId !== currentUserId && !call.calleeIds.includes(currentUserId))
+      ) {
+        return;
+      }
       const targets = [call.callerId, ...call.calleeIds].filter((id) => id !== currentUserId);
       for (const tid of targets) {
         this.sendToUser(tid, 'call:reaction', {
@@ -3029,7 +3398,7 @@ export class BaatCheetHub extends DurableObject<Env> {
         user.online = false;
         user.lastSeen = Date.now();
         this.saveUsers();
-        this.broadcastAll('user:updated', { user });
+        this.broadcastAll('user:updated', { user: sanitizePublicUser(user) }, userId);
       }
 
       let activeChanged = false;
@@ -3065,14 +3434,33 @@ export class BaatCheetHub extends DurableObject<Env> {
   }
 }
 
+function withSecurityHeaders(res: Response): Response {
+  if (res.status === 101 || (res as unknown as { webSocket?: unknown }).webSocket) {
+    return res;
+  }
+  const headers = new Headers(res.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
+  headers.set('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/ws' || url.pathname.startsWith('/api/')) {
       const id = env.BAATCHEET_HUB.idFromName('global-hub');
       const stub = env.BAATCHEET_HUB.get(id);
-      return stub.fetch(request);
+      const res = await stub.fetch(request);
+      return withSecurityHeaders(res);
     }
-    return env.ASSETS.fetch(request);
+    const assetRes = await env.ASSETS.fetch(request);
+    return withSecurityHeaders(assetRes);
   },
 };

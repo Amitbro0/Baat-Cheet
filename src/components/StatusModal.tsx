@@ -3,7 +3,7 @@ import { X, Image as ImageIcon, Type, Send, Trash2, Eye, ChevronLeft, ChevronRig
 import type { StatusPost, UserProfile } from '../types';
 import { Avatar } from './Avatar';
 import { formatMessageTime } from '../utils/format';
-import { compressImageFile } from '../utils/media';
+import { compressImageFile, sanitizeMediaUrl } from '../utils/media';
 
 const STATUS_COLORS = [
   '#008069',
@@ -318,10 +318,10 @@ export function StatusViewerModal({
           <p className="text-white text-2xl font-semibold text-center leading-relaxed break-words">
             {current.text}
           </p>
-        ) : (
+        ) : sanitizeMediaUrl(current.mediaUrl) ? (
           <>
             <img
-              src={current.mediaUrl}
+              src={sanitizeMediaUrl(current.mediaUrl)}
               alt="Status"
               className="max-h-full max-w-full object-contain"
             />
@@ -331,6 +331,8 @@ export function StatusViewerModal({
               </div>
             )}
           </>
+        ) : (
+          <p className="text-white/70 text-sm">Unsupported media</p>
         )}
       </div>
 

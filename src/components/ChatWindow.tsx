@@ -56,7 +56,7 @@ import type {
 } from '../types';
 import { Avatar } from './Avatar';
 import { ScratchCardBubble } from './ScratchCardBubble';
-import { compressImageFile } from '../utils/media';
+import { compressImageFile, sanitizeMediaUrl } from '../utils/media';
 import { AudioMessagePlayer } from './AudioMessagePlayer';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
 import { MessageDeleteModal } from './MessageDeleteModal';
@@ -143,10 +143,20 @@ function renderRichText(content: string) {
   const parts = content.split(urlRegex);
   return parts.map((part, idx) => {
     if (/^https?:\/\/[^\s]+$/.test(part)) {
+      let validHref: string | null = null;
+      try {
+        const parsed = new URL(part);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          validHref = parsed.href;
+        }
+      } catch {
+        validHref = null;
+      }
+      if (!validHref) return <span key={idx}>{part}</span>;
       return (
         <a
           key={idx}
-          href={part}
+          href={validHref}
           target="_blank"
           rel="noopener noreferrer"
           className="underline text-[#027EB5] dark:text-[#53BDEB] hover:opacity-80 break-all"
@@ -1260,18 +1270,18 @@ export function ChatWindow({
                           </button>
                         );
                       })()
-                    ) : msg.kind === 'image' && msg.mediaUrl ? (
+                    ) : msg.kind === 'image' && sanitizeMediaUrl(msg.mediaUrl) ? (
                       <div className="space-y-1 pr-2">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setLightboxSrc(msg.mediaUrl!);
+                            setLightboxSrc(sanitizeMediaUrl(msg.mediaUrl)!);
                           }}
                           className="block rounded-lg overflow-hidden max-w-xs sm:max-w-sm"
                         >
                           <img
-                            src={msg.mediaUrl}
+                            src={sanitizeMediaUrl(msg.mediaUrl)}
                             alt="Shared photo"
                             className="max-h-72 w-auto object-cover rounded-lg"
                           />
@@ -1282,10 +1292,10 @@ export function ChatWindow({
                           </p>
                         )}
                       </div>
-                    ) : msg.kind === 'video' && msg.mediaUrl ? (
+                    ) : msg.kind === 'video' && sanitizeMediaUrl(msg.mediaUrl) ? (
                       <div className="space-y-1 pr-2">
                         <video
-                          src={msg.mediaUrl}
+                          src={sanitizeMediaUrl(msg.mediaUrl)}
                           controls
                           playsInline
                           onClick={(e) => e.stopPropagation()}
@@ -1297,10 +1307,10 @@ export function ChatWindow({
                           </p>
                         )}
                       </div>
-                    ) : msg.kind === 'audio' && msg.mediaUrl ? (
+                    ) : msg.kind === 'audio' && sanitizeMediaUrl(msg.mediaUrl) ? (
                       <div className="pr-7">
                         <AudioMessagePlayer
-                          src={msg.mediaUrl}
+                          src={sanitizeMediaUrl(msg.mediaUrl)!}
                           durationHint={msg.audioDuration}
                           isMine={isMine}
                         />
@@ -1380,16 +1390,21 @@ export function ChatWindow({
                             </p>
                           </div>
                         </div>
-                        <a
-                          href={`https://www.google.com/maps?q=${msg.location.lat},${msg.location.lng}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#027EB5] dark:text-[#53BDEB] hover:underline"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Open in Maps</span>
-                        </a>
+                        {Number.isFinite(Number(msg.location.lat)) &&
+                          Number.isFinite(Number(msg.location.lng)) && (
+                            <a
+                              href={`https://www.google.com/maps?q=${encodeURIComponent(
+                                `${Number(msg.location.lat)},${Number(msg.location.lng)}`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#027EB5] dark:text-[#53BDEB] hover:underline"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Open in Maps</span>
+                            </a>
+                          )}
                       </div>
                     ) : msg.kind === 'contact' && msg.contact ? (
                       <div className="min-w-[220px] space-y-2 pr-4">
@@ -1420,7 +1435,7 @@ export function ChatWindow({
                           </button>
                         )}
                       </div>
-                    ) : msg.kind === 'file' && msg.mediaUrl ? (
+                    ) : msg.kind === 'file' && sanitizeMediaUrl(msg.mediaUrl, true) ? (
                       <div className="flex items-center gap-3 p-2.5 rounded-lg bg-black/5 dark:bg-black/25 min-w-[210px] pr-4">
                         <div className="w-10 h-10 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] flex items-center justify-center shrink-0">
                           <FileText className="w-5 h-5" />
@@ -1434,7 +1449,7 @@ export function ChatWindow({
                           </p>
                         </div>
                         <a
-                          href={msg.mediaUrl}
+                          href={sanitizeMediaUrl(msg.mediaUrl, true)}
                           download={msg.fileName || 'file'}
                           onClick={(e) => e.stopPropagation()}
                           aria-label="Download file"
@@ -2360,37 +2375,40 @@ export function ChatWindow({
                   <>
                     <div className="grid grid-cols-3 gap-2">
                       {mediaMessages
-                        .filter((m) => m.kind === 'image' && m.mediaUrl)
-                        .map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => setLightboxSrc(m.mediaUrl!)}
-                            className="aspect-square rounded-lg overflow-hidden bg-black/10"
-                          >
-                            <img src={m.mediaUrl} alt="Media" className="w-full h-full object-cover" />
-                          </button>
-                        ))}
+                        .filter((m) => m.kind === 'image' && Boolean(sanitizeMediaUrl(m.mediaUrl)))
+                        .map((m) => {
+                          const safeUrl = sanitizeMediaUrl(m.mediaUrl)!;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setLightboxSrc(safeUrl)}
+                              className="aspect-square rounded-lg overflow-hidden bg-black/10"
+                            >
+                              <img src={safeUrl} alt="Media" className="w-full h-full object-cover" />
+                            </button>
+                          );
+                        })}
                     </div>
                     <div className="space-y-2">
                       {mediaMessages
-                        .filter((m) => m.kind === 'video' && m.mediaUrl)
+                        .filter((m) => m.kind === 'video' && Boolean(sanitizeMediaUrl(m.mediaUrl)))
                         .map((m) => (
                           <div key={m.id} className="rounded-xl overflow-hidden bg-black">
-                            <video src={m.mediaUrl} controls playsInline className="w-full max-h-48" />
+                            <video src={sanitizeMediaUrl(m.mediaUrl)} controls playsInline className="w-full max-h-48" />
                           </div>
                         ))}
                     </div>
                     <div className="space-y-2">
                       {mediaMessages
-                        .filter((m) => m.kind === 'audio' && m.mediaUrl)
+                        .filter((m) => m.kind === 'audio' && Boolean(sanitizeMediaUrl(m.mediaUrl)))
                         .map((m) => (
                           <div
                             key={m.id}
                             className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]"
                           >
                             <AudioMessagePlayer
-                              src={m.mediaUrl!}
+                              src={sanitizeMediaUrl(m.mediaUrl)!}
                               durationHint={m.audioDuration}
                               isMine={m.senderId === currentUser.id}
                             />
@@ -2399,11 +2417,11 @@ export function ChatWindow({
                     </div>
                     <div className="space-y-2">
                       {mediaMessages
-                        .filter((m) => m.kind === 'file' && m.mediaUrl)
+                        .filter((m) => m.kind === 'file' && Boolean(sanitizeMediaUrl(m.mediaUrl, true)))
                         .map((m) => (
                           <a
                             key={m.id}
-                            href={m.mediaUrl}
+                            href={sanitizeMediaUrl(m.mediaUrl, true)}
                             download={m.fileName || 'file'}
                             className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:opacity-90"
                           >
@@ -2475,7 +2493,7 @@ export function ChatWindow({
       )}
 
       {/* Image Lightbox */}
-      {lightboxSrc && (
+      {sanitizeMediaUrl(lightboxSrc) && (
         <div
           onClick={() => setLightboxSrc(null)}
           className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
@@ -2489,7 +2507,7 @@ export function ChatWindow({
             <X className="w-6 h-6" />
           </button>
           <img
-            src={lightboxSrc}
+            src={sanitizeMediaUrl(lightboxSrc)}
             alt="Full view"
             className="max-w-full max-h-[90vh] rounded-xl object-contain"
           />
@@ -2521,11 +2539,11 @@ export function ChatWindow({
       )}
 
       {/* View Once Protected Media Viewer */}
-      {viewOnceMsg && viewOnceMsg.mediaUrl && (
+      {viewOnceMsg && sanitizeMediaUrl(viewOnceMsg.mediaUrl) && (
         <ViewOnceViewerModal
           senderName={usersMap[viewOnceMsg.senderId]?.name || viewOnceMsg.senderName}
           kind={viewOnceMsg.kind === 'video' ? 'video' : 'image'}
-          mediaUrl={viewOnceMsg.mediaUrl}
+          mediaUrl={sanitizeMediaUrl(viewOnceMsg.mediaUrl)!}
           caption={viewOnceMsg.text}
           onConsumed={() => {
             onMarkViewOnce(viewOnceMsg.id);

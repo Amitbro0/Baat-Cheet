@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Users, Bookmark } from 'lucide-react';
 import { getInitials } from '../utils/format';
+import { sanitizeMediaUrl } from '../utils/media';
 
 interface AvatarProps {
   name: string;
@@ -40,6 +41,7 @@ export function Avatar({
   isSelf = false,
 }: AvatarProps) {
   const [imgError, setImgError] = useState(false);
+  const safeAvatarUrl = sanitizeMediaUrl(avatarUrl);
 
   return (
     <div className="relative inline-flex shrink-0 select-none">
@@ -55,9 +57,9 @@ export function Avatar({
         >
           <Users className={size === 'sm' ? 'w-4 h-4' : 'w-5 h-5'} />
         </div>
-      ) : avatarUrl && !imgError ? (
+      ) : safeAvatarUrl && !imgError ? (
         <img
-          src={avatarUrl}
+          src={safeAvatarUrl}
           alt={name}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
