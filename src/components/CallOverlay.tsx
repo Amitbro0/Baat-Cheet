@@ -419,7 +419,7 @@ export function CallOverlay({
   // Incoming Call Screen (WhatsApp Style with Pre-Answer Speaker / Normal Mode Choice)
   if (callState.status === 'incoming') {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center wa-call-bg backdrop-blur-md p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center wa-call-bg backdrop-blur-md p-4 safe-pt safe-pb overflow-y-auto">
         <div className="w-full max-w-sm rounded-3xl bg-[#111B21]/95 border border-white/10 text-white p-7 flex flex-col items-center text-center shadow-2xl">
           <div className="flex items-center gap-1.5 text-[11px] text-[#8696A0] mb-5">
             <Lock className="w-3 h-3 text-[#25D366]" />
@@ -1116,15 +1116,15 @@ export function CallOverlay({
       )}
 
       {/* WhatsApp-Style Bottom Controls Dock */}
-      <div className="relative z-20 pb-6 pt-3 px-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-center">
-        <div className="flex items-center gap-2.5 sm:gap-4 px-4 sm:px-6 py-3 rounded-full bg-[#202C33]/92 backdrop-blur-md border border-white/10 shadow-2xl">
+      <div className="relative z-20 pb-5 sm:pb-6 safe-pb pt-3 px-2.5 sm:px-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center justify-center">
+        <div className="flex items-center gap-1.5 min-[380px]:gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[#202C33]/92 backdrop-blur-md border border-white/10 shadow-2xl max-w-full">
           {/* 1. More Features */}
           <button
             type="button"
             onClick={() => setShowMoreTray((v) => !v)}
             aria-label="More call features"
             title="Hold, Chat, Record, Reactions"
-            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors shrink-0 ${
               showMoreTray || onHold || isRecording
                 ? 'bg-[#00A884] text-white'
                 : 'bg-white/10 hover:bg-white/20 text-white'
@@ -1139,7 +1139,7 @@ export function CallOverlay({
             onClick={onToggleSpeaker}
             aria-label={speakerMode === 'speaker' ? 'Switch to normal mode' : 'Switch to speaker mode'}
             title={speakerMode === 'speaker' ? 'Speaker ON (tap for Normal)' : 'Normal mode (tap for Speaker)'}
-            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors shrink-0 ${
               speakerMode === 'speaker'
                 ? 'bg-white text-[#111B21]'
                 : 'bg-white/10 hover:bg-white/20 text-white'
@@ -1158,7 +1158,7 @@ export function CallOverlay({
             onClick={onToggleVideo}
             aria-label={videoOff ? 'Turn camera on' : 'Turn camera off'}
             title={videoOff ? 'Turn camera on' : 'Turn camera off'}
-            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors shrink-0 ${
               videoOff && !screenSharing
                 ? 'bg-white/10 hover:bg-white/20 text-white'
                 : 'bg-white text-[#111B21]'
@@ -1177,7 +1177,7 @@ export function CallOverlay({
             onClick={onToggleScreenShare}
             aria-label={screenSharing ? 'Stop sharing screen' : 'Share screen'}
             title={screenSharing ? 'Stop sharing screen' : 'Share screen'}
-            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors shrink-0 ${
               screenSharing
                 ? 'bg-[#00A884] text-white ring-2 ring-[#25D366]/60'
                 : 'bg-white/10 hover:bg-white/20 text-white'
@@ -1196,7 +1196,7 @@ export function CallOverlay({
             onClick={onToggleMute}
             aria-label={audioMuted ? 'Unmute microphone' : 'Mute microphone'}
             title={audioMuted ? 'Unmute' : 'Mute'}
-            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors ${
+            className={`w-10 h-10 min-[380px]:w-11 min-[380px]:h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-colors shrink-0 ${
               audioMuted
                 ? 'bg-white text-[#111B21]'
                 : 'bg-white/10 hover:bg-white/20 text-white'
@@ -1211,7 +1211,7 @@ export function CallOverlay({
             onClick={onEnd}
             aria-label="End call"
             title="End call"
-            className="w-13 h-11 sm:w-15 sm:h-12 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
+            className="w-12 h-10 min-[380px]:w-13 min-[380px]:h-11 sm:w-15 sm:h-12 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg transition-transform active:scale-95 shrink-0"
           >
             <PhoneOff className="w-5 h-5" />
           </button>

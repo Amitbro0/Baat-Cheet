@@ -3434,7 +3434,7 @@ export class BaatCheetHub extends DurableObject<Env> {
   }
 }
 
-function withSecurityHeaders(res: Response): Response {
+function withSecurityHeaders(res: Response, noStore = false): Response {
   if (res.status === 101 || (res as unknown as { webSocket?: unknown }).webSocket) {
     return res;
   }
@@ -3444,6 +3444,9 @@ function withSecurityHeaders(res: Response): Response {
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(self)');
   headers.set('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  if (noStore && !headers.has('Cache-Control')) {
+    headers.set('Cache-Control', 'no-store');
+  }
   return new Response(res.body, {
     status: res.status,
     statusText: res.statusText,
@@ -3458,7 +3461,7 @@ export default {
       const id = env.BAATCHEET_HUB.idFromName('global-hub');
       const stub = env.BAATCHEET_HUB.get(id);
       const res = await stub.fetch(request);
-      return withSecurityHeaders(res);
+      return withSecurityHeaders(res, url.pathname.startsWith('/api/'));
     }
     const assetRes = await env.ASSETS.fetch(request);
     return withSecurityHeaders(assetRes);

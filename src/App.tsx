@@ -34,7 +34,9 @@ import {
   isMobileApp,
   retainModalPickerGuard,
 } from './utils/calculatorVault';
+import { installLiveAutoUpdater } from './utils/autoUpdate';
 import {
+  installAudioUnlocker,
   isBellSoundEnabled,
   playBellAlert,
   playMessagePop,
@@ -43,6 +45,18 @@ import {
   startRingtone,
   stopRingtone,
 } from './utils/sounds';
+
+declare global {
+  interface Window {
+    BaatCheetNative?: {
+      minimizeApp?: () => void;
+      requestNotificationPermission?: () => void;
+      hasNotificationPermission?: () => boolean;
+      reloadLive?: () => void;
+    };
+    __handleAndroidBack?: () => 'handled' | 'exit';
+  }
+}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -404,10 +418,55 @@ export default function App() {
   activeConvIdRef.current = activeConvId;
   callStateRef.current = callState;
 
-  // Keep global call/picker guards synced and auto-lock 2s after true backgrounding on Mobile App only
+  // Keep global call/picker/vault guards synced and auto-lock 2s after true backgrounding on Mobile App only
   useEffect(() => {
     window.__isCallActive = Boolean(callState);
   }, [callState]);
+
+  useEffect(() => {
+    window.__isVaultLocked = vaultLocked;
+  }, [vaultLocked]);
+
+  // Keep screen awake during active audio/video calls on mobile browsers & Android APK
+  useEffect(() => {
+    if (!callState) return;
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    let released = false;
+
+    const acquireWakeLock = async () => {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && document.visibilityState === 'visible') {
+          const lock = await nav.wakeLock.request('screen');
+          if (released) {
+            void lock.release().catch(() => {});
+          } else {
+            sentinel = lock;
+          }
+        }
+      } catch {
+        // Ignore unsupported wakeLock errors
+      }
+    };
+
+    void acquireWakeLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && !sentinel) {
+        void acquireWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      released = true;
+      document.removeEventListener('visibilitychange', onVis);
+      if (sentinel?.release) {
+        void sentinel.release().catch(() => {});
+      }
+    };
+  }, [Boolean(callState)]);
 
   useEffect(() => {
     if (!mobileApp || !showPermissionsSetup) return;
@@ -463,6 +522,103 @@ export default function App() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  useEffect(() => {
+    const cleanupAudio = installAudioUnlocker();
+    const cleanupUpdater = installLiveAutoUpdater(() => {
+      showToast('Updating app to latest version...');
+    });
+    return () => {
+      cleanupAudio();
+      cleanupUpdater();
+    };
+  }, [showToast]);
+
+  // Native Android hardware/gesture back button router
+  useEffect(() => {
+    window.__handleAndroidBack = () => {
+      if (vaultLocked) return 'exit';
+
+      if (activeConvId) {
+        const chatBackEvent = new CustomEvent('baatcheet:chat-back', { cancelable: true });
+        window.dispatchEvent(chatBackEvent);
+        if (chatBackEvent.defaultPrevented) {
+          return 'handled';
+        }
+      }
+
+      if (callPermModal) {
+        setCallPermModal(null);
+        return 'handled';
+      }
+      if (showPermissionsSetup) {
+        setShowPermissionsSetup(false);
+        setAdminPermPromptMsg(null);
+        return 'handled';
+      }
+      if (showMediaCheck) {
+        setShowMediaCheck(false);
+        return 'handled';
+      }
+      if (viewingStatuses) {
+        setViewingStatuses(null);
+        return 'handled';
+      }
+      if (showCreateStatus) {
+        setShowCreateStatus(false);
+        return 'handled';
+      }
+      if (forwardMessages) {
+        setForwardMessages(null);
+        return 'handled';
+      }
+      if (showNewGroup) {
+        setShowNewGroup(false);
+        return 'handled';
+      }
+      if (removingContact) {
+        setRemovingContact(null);
+        return 'handled';
+      }
+      if (showProfileEdit) {
+        setProfileError(null);
+        setShowProfileEdit(false);
+        return 'handled';
+      }
+      if (callState && !callMinimized && callState.status !== 'incoming') {
+        setCallMinimized(true);
+        return 'handled';
+      }
+      if (activeConvId) {
+        setActiveConvId(null);
+        return 'handled';
+      }
+      if (activeTab !== 'chats') {
+        setActiveTab('chats');
+        return 'handled';
+      }
+      return 'exit';
+    };
+
+    return () => {
+      delete window.__handleAndroidBack;
+    };
+  }, [
+    vaultLocked,
+    activeConvId,
+    callPermModal,
+    showPermissionsSetup,
+    showMediaCheck,
+    viewingStatuses,
+    showCreateStatus,
+    forwardMessages,
+    showNewGroup,
+    removingContact,
+    showProfileEdit,
+    callState,
+    callMinimized,
+    activeTab,
+  ]);
 
   const sendWs = useCallback((event: string, payload: Record<string, unknown> = {}) => {
     const ws = wsRef.current;
@@ -1964,6 +2120,11 @@ export default function App() {
   }, [showPermissionsSetup, notifPermission, pushDismissed]);
 
   const handleEnablePushNotifications = useCallback(async () => {
+    try {
+      window.BaatCheetNative?.requestNotificationPermission?.();
+    } catch {
+      // Ignore native bridge call errors
+    }
     if (typeof window === 'undefined' || !('Notification' in window)) {
       showToast('Push notifications are not supported on this browser.');
       return false;
@@ -2033,6 +2194,13 @@ export default function App() {
           }
         }
         setMediaPermPrompted(true);
+      }
+
+      // Also request Android 13+ POST_NOTIFICATIONS runtime permission when inside native APK
+      try {
+        window.BaatCheetNative?.requestNotificationPermission?.();
+      } catch {
+        // Ignore
       }
 
       // Now request Notifications cleanly (or re-verify if already granted)

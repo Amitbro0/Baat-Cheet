@@ -168,10 +168,10 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
 
   const fontSizeClass =
     displayText.length > 14
-      ? 'text-3xl sm:text-4xl'
+      ? 'text-[clamp(28px,8vw,38px)]'
       : displayText.length > 9
-      ? 'text-5xl sm:text-6xl'
-      : 'text-6xl sm:text-7xl';
+      ? 'text-[clamp(38px,11vw,56px)]'
+      : 'text-[clamp(48px,14vw,72px)]';
 
   return (
     <div
@@ -186,9 +186,9 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
       }}
       className="bg-black text-white flex-col justify-end select-none touch-manipulation safe-pt safe-pb"
     >
-      <div className="w-full max-w-md mx-auto flex flex-col justify-end h-full px-4 pb-6 pt-8">
+      <div className="w-full max-w-md mx-auto flex flex-col justify-end h-full px-3.5 sm:px-4 pb-4 sm:pb-6 pt-4 sm:pt-8">
         {/* Display */}
-        <div className="flex-1 flex flex-col justify-end items-end px-2 pb-5 overflow-hidden">
+        <div className="flex-1 min-h-[72px] flex flex-col justify-end items-end px-2 pb-3 sm:pb-5 overflow-hidden">
           <div
             id="calc-display"
             className={`w-full text-right font-light tracking-tight font-sans tabular-nums break-all leading-none transition-all duration-100 ${fontSizeClass}`}
@@ -198,12 +198,12 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
         </div>
 
         {/* Keypad */}
-        <div className="grid grid-cols-4 gap-3 sm:gap-3.5">
+        <div className="grid grid-cols-4 gap-2.5 sm:gap-3.5">
           {/* Row 1 */}
           <button
             type="button"
             onClick={calcClear}
-            className="h-[74px] sm:h-20 rounded-full bg-[#A5A5A5] active:bg-[#D4D4D2] text-black text-2xl sm:text-[28px] font-medium flex items-center justify-center transition-transform active:scale-95"
+            className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#A5A5A5] active:bg-[#D4D4D2] text-black text-2xl sm:text-[28px] font-medium flex items-center justify-center transition-transform active:scale-95"
           >
             {calcExp ? 'C' : 'AC'}
           </button>
@@ -211,14 +211,14 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
             type="button"
             onClick={calcBack}
             aria-label="Backspace"
-            className="h-[74px] sm:h-20 rounded-full bg-[#A5A5A5] active:bg-[#D4D4D2] text-black flex items-center justify-center transition-transform active:scale-95"
+            className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#A5A5A5] active:bg-[#D4D4D2] text-black flex items-center justify-center transition-transform active:scale-95"
           >
             <Delete className="w-7 h-7 stroke-[2]" />
           </button>
           <button
             type="button"
             onClick={calcPercent}
-            className="h-[74px] sm:h-20 rounded-full bg-[#A5A5A5] active:bg-[#D4D4D2] text-black text-2xl sm:text-[28px] font-medium flex items-center justify-center transition-transform active:scale-95"
+            className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#A5A5A5] active:bg-[#D4D4D2] text-black text-2xl sm:text-[28px] font-medium flex items-center justify-center transition-transform active:scale-95"
           >
             %
           </button>
@@ -226,7 +226,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
             type="button"
             onClick={() => calcInput('/')}
             aria-label="Divide"
-            className={`h-[74px] sm:h-20 rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
+            className={`h-[clamp(56px,9.4dvh,80px)] rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
               lastChar === '/'
                 ? 'bg-white text-[#FF9F0A]'
                 : 'bg-[#FF9F0A] active:bg-[#FBC78D] text-white'
@@ -241,7 +241,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
               key={digit}
               type="button"
               onClick={() => calcInput(digit)}
-              className="h-[74px] sm:h-20 rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
+              className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
             >
               {digit}
             </button>
@@ -250,7 +250,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
             type="button"
             onClick={() => calcInput('*')}
             aria-label="Multiply"
-            className={`h-[74px] sm:h-20 rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
+            className={`h-[clamp(56px,9.4dvh,80px)] rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
               lastChar === '*'
                 ? 'bg-white text-[#FF9F0A]'
                 : 'bg-[#FF9F0A] active:bg-[#FBC78D] text-white'
@@ -265,7 +265,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
               key={digit}
               type="button"
               onClick={() => calcInput(digit)}
-              className="h-[74px] sm:h-20 rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
+              className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
             >
               {digit}
             </button>
@@ -274,7 +274,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
             type="button"
             onClick={() => calcInput('-')}
             aria-label="Subtract"
-            className={`h-[74px] sm:h-20 rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
+            className={`h-[clamp(56px,9.4dvh,80px)] rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
               lastChar === '-'
                 ? 'bg-white text-[#FF9F0A]'
                 : 'bg-[#FF9F0A] active:bg-[#FBC78D] text-white'
@@ -289,7 +289,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
               key={digit}
               type="button"
               onClick={() => calcInput(digit)}
-              className="h-[74px] sm:h-20 rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
+              className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
             >
               {digit}
             </button>
@@ -298,7 +298,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
             type="button"
             onClick={() => calcInput('+')}
             aria-label="Add"
-            className={`h-[74px] sm:h-20 rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
+            className={`h-[clamp(56px,9.4dvh,80px)] rounded-full text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-all active:scale-95 ${
               lastChar === '+'
                 ? 'bg-white text-[#FF9F0A]'
                 : 'bg-[#FF9F0A] active:bg-[#FBC78D] text-white'
@@ -311,14 +311,14 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
           <button
             type="button"
             onClick={() => calcInput('0')}
-            className="col-span-2 h-[74px] sm:h-20 rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-start pl-7 sm:pl-8 transition-transform active:scale-95"
+            className="col-span-2 h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-start pl-7 sm:pl-8 transition-transform active:scale-95"
           >
             0
           </button>
           <button
             type="button"
             onClick={() => calcInput('.')}
-            className="h-[74px] sm:h-20 rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
+            className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#333333] active:bg-[#737373] text-white text-3xl sm:text-[32px] font-normal flex items-center justify-center transition-transform active:scale-95"
           >
             .
           </button>
@@ -326,7 +326,7 @@ export function CalculatorVault({ isLocked, onUnlock }: CalculatorVaultProps) {
             type="button"
             onClick={calcEqual}
             aria-label="Equals"
-            className="h-[74px] sm:h-20 rounded-full bg-[#FF9F0A] active:bg-[#FBC78D] text-white text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-transform active:scale-95"
+            className="h-[clamp(56px,9.4dvh,80px)] rounded-full bg-[#FF9F0A] active:bg-[#FBC78D] text-white text-3xl sm:text-[34px] font-normal flex items-center justify-center transition-transform active:scale-95"
           >
             =
           </button>

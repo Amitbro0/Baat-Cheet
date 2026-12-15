@@ -1,4 +1,4 @@
-const CACHE_NAME = 'baatcheet-shell-v8';
+const CACHE_NAME = 'baatcheet-shell-v9';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -28,15 +28,27 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname === '/ws') {
+  if (
+    event.request.method !== 'GET' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/ws' ||
+    url.pathname === '/version.json' ||
+    url.pathname === '/offline.html'
+  ) {
     return;
   }
 
-  // Network-first for HTML & app bundles so installed PWA / WebApp always gets live updates
+  // Network-first for HTML & app bundles so installed PWA / Mobile APK always gets live updates
   event.respondWith(
-    fetch(event.request, { cache: event.request.mode === 'navigate' ? 'no-cache' : 'default' })
+    fetch(event.request, { cache: event.request.mode === 'navigate' ? 'no-store' : 'default' })
       .then((res) => {
         if (res.ok && url.origin === self.location.origin) {
           const copy = res.clone();

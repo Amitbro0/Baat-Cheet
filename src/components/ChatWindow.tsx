@@ -261,6 +261,7 @@ export function ChatWindow({
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
   const listEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const audioFileInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -338,6 +339,97 @@ export function ChatWindow({
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, conversation?.id, typingEntries.length]);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => {
+      const container = messagesContainerRef.current;
+      if (!container) return;
+      const distFromBottom =
+        container.scrollHeight - container.scrollTop - container.clientHeight;
+      if (distFromBottom < 200) {
+        requestAnimationFrame(() => {
+          listEndRef.current?.scrollIntoView({ behavior: 'auto' });
+        });
+      }
+    };
+    vv.addEventListener('resize', onResize);
+    return () => vv.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    const onChatBack = (e: Event) => {
+      if (lightboxSrc) {
+        setLightboxSrc(null);
+        e.preventDefault();
+        return;
+      }
+      if (viewOnceMsg) {
+        setViewOnceMsg(null);
+        e.preventDefault();
+        return;
+      }
+      if (deleteTargetIds) {
+        setDeleteTargetIds(null);
+        e.preventDefault();
+        return;
+      }
+      if (showCameraModal || previewMedia) {
+        setShowCameraModal(false);
+        setPreviewMedia(null);
+        e.preventDefault();
+        return;
+      }
+      if (showPollModal || showLocationModal || showContactModal) {
+        setShowPollModal(false);
+        setShowLocationModal(false);
+        setShowContactModal(false);
+        e.preventDefault();
+        return;
+      }
+      if (infoOpen) {
+        setInfoOpen(false);
+        e.preventDefault();
+        return;
+      }
+      if (selectMode) {
+        setSelectMode(false);
+        setSelectedIds([]);
+        e.preventDefault();
+        return;
+      }
+      if (searchOpen) {
+        setSearchOpen(false);
+        setSearchQuery('');
+        e.preventDefault();
+        return;
+      }
+      if (showEmoji || showAttachMenu || headerMenuOpen || menuMsgId || reactMsgId) {
+        closeAllMenus();
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('baatcheet:chat-back', onChatBack);
+    return () => window.removeEventListener('baatcheet:chat-back', onChatBack);
+  }, [
+    lightboxSrc,
+    viewOnceMsg,
+    deleteTargetIds,
+    showCameraModal,
+    previewMedia,
+    showPollModal,
+    showLocationModal,
+    showContactModal,
+    infoOpen,
+    selectMode,
+    searchOpen,
+    showEmoji,
+    showAttachMenu,
+    headerMenuOpen,
+    menuMsgId,
+    reactMsgId,
+  ]);
 
   const filteredMessages = useMemo(() => {
     const active = messages.filter((m) => !m.expiresAt || m.expiresAt > nowTick);
@@ -668,13 +760,13 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className={`min-h-16 safe-pt px-3 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-2 shrink-0 ${headerMenuOpen ? 'z-30' : 'z-20'} relative shadow-xs`}>
-            <div className="flex items-center gap-2 min-w-0">
+          <header className={`min-h-16 safe-pt px-2 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 ${headerMenuOpen ? 'z-30' : 'z-20'} relative shadow-xs`}>
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <button
                 type="button"
                 onClick={onBackMobile}
                 aria-label="Back to chats"
-                className="md:hidden w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white shrink-0"
+                className="md:hidden w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-white shrink-0"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -682,7 +774,7 @@ export function ChatWindow({
               <button
                 type="button"
                 onClick={() => setInfoOpen((v) => !v)}
-                className="flex items-center gap-3 min-w-0 text-left group"
+                className="flex items-center gap-2 sm:gap-3 min-w-0 text-left group"
               >
                 <Avatar
                   name={headerTitle}
@@ -695,14 +787,14 @@ export function ChatWindow({
                   isSelf={conversation.type === 'self'}
                 />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-[15px] font-semibold text-white truncate group-hover:underline">
+                  <div className="flex items-center gap-1">
+                    <h2 className="text-[14.5px] sm:text-[15px] font-semibold text-white truncate group-hover:underline">
                       {headerTitle}
                     </h2>
                     {isMuted && <BellOff className="w-3.5 h-3.5 text-white/70 shrink-0" />}
                   </div>
                   <p
-                    className={`text-xs truncate ${
+                    className={`text-[11.5px] sm:text-xs truncate ${
                       typingEntries.length > 0 || (conversation.type === 'dm' && peerUser?.online)
                         ? 'text-[#8DD5C8] font-medium'
                         : 'text-white/75 dark:text-[#8696A0]'
@@ -714,7 +806,7 @@ export function ChatWindow({
               </button>
             </div>
 
-            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            <div className="flex items-center gap-0 sm:gap-1 shrink-0">
               {conversation.type !== 'self' && (
                 <>
                   <button
@@ -722,15 +814,15 @@ export function ChatWindow({
                     onClick={() => onRingBell(peerUser?.id)}
                     aria-label="Ring Bell to bring online"
                     title={peerUser && !peerUser.online ? `Ring ${peerUser.name} to come online` : 'Send Bell alert'}
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors relative ${
+                    className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors relative ${
                       peerUser && !peerUser.online
                         ? 'bg-amber-400/20 text-amber-200 hover:bg-amber-400/30 hover:text-white'
                         : 'hover:bg-white/15 text-white/90 hover:text-white'
                     }`}
                   >
-                    <Bell className="w-5 h-5" />
+                    <Bell className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                     {peerUser && !peerUser.online && (
-                      <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-300 animate-ping" />
+                      <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 w-2 h-2 rounded-full bg-amber-300 animate-ping" />
                     )}
                   </button>
                   <button
@@ -738,18 +830,18 @@ export function ChatWindow({
                     onClick={() => onStartCall('video')}
                     aria-label="Start video call"
                     title="Video call"
-                    className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
+                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
                   >
-                    <Video className="w-5 h-5" />
+                    <Video className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onStartCall('audio')}
                     aria-label="Start audio call"
                     title="Voice call"
-                    className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
+                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
                   >
-                    <Phone className="w-5 h-5" />
+                    <Phone className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                   </button>
                 </>
               )}
@@ -763,13 +855,13 @@ export function ChatWindow({
                 }}
                 aria-label="Search messages"
                 title="Search messages"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                className={`hidden min-[380px]:flex w-8 h-8 sm:w-10 sm:h-10 rounded-full items-center justify-center transition-colors ${
                   searchOpen
                     ? 'bg-white/20 text-white'
                     : 'hover:bg-white/15 text-white/90 hover:text-white'
                 }`}
               >
-                <Search className="w-5 h-5" />
+                <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
               </button>
               {onLockVault && (
                 <button
@@ -777,7 +869,7 @@ export function ChatWindow({
                   onClick={onLockVault}
                   aria-label="Lock app"
                   title="Quick Lock"
-                  className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white inline-flex items-center justify-center transition-colors"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white inline-flex items-center justify-center transition-colors"
                 >
                   <Lock className="w-4 h-4" />
                 </button>
@@ -792,7 +884,7 @@ export function ChatWindow({
                 }}
                 aria-label="Chat options"
                 title="More options"
-                className="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
@@ -811,6 +903,17 @@ export function ChatWindow({
                 >
                   <Info className="w-4 h-4 text-[#667781]" />
                   <span>{conversation.type === 'group' ? 'Group info' : 'Contact info'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen((v) => !v);
+                    setSearchQuery('');
+                  }}
+                  className="min-[380px]:hidden w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#182229] text-left"
+                >
+                  <Search className="w-4 h-4 text-[#667781]" />
+                  <span>{searchOpen ? 'Close search' : 'Search messages'}</span>
                 </button>
                 <button
                   type="button"
@@ -948,7 +1051,8 @@ export function ChatWindow({
 
         {/* Messages Timeline */}
         <div
-          className="flex-1 overflow-y-auto wa-chat-wallpaper px-3 sm:px-6 lg:px-12 py-4 space-y-1.5"
+          ref={messagesContainerRef}
+          className="flex-1 overflow-y-auto overscroll-contain wa-chat-wallpaper px-2.5 sm:px-6 lg:px-12 py-4 space-y-1.5"
           onClick={() => {
             if (showEmoji) setShowEmoji(false);
             if (showAttachMenu) setShowAttachMenu(false);
