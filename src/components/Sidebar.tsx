@@ -392,7 +392,7 @@ export function Sidebar({
       {/* Main List Column */}
       <div className="flex-1 md:w-[340px] lg:w-[380px] h-full flex flex-col min-w-0 bg-white dark:bg-[#111B21] relative">
         {/* Top Bar (Emerald Chat #075E54) */}
-        <header className="min-h-16 safe-pt px-4 bg-[#075E54] dark:bg-[#202C33] text-white flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
+        <header className="header-safe px-3.5 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/15 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 shadow-xs relative z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="text-xl font-bold text-white tracking-tight truncate">
               {activeTab === 'chats'
@@ -409,7 +409,7 @@ export function Sidebar({
             </h1>
           </div>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {onLockVault && (
               <button
                 id="mobile-lock-btn"
@@ -417,7 +417,7 @@ export function Sidebar({
                 onClick={onLockVault}
                 aria-label="Lock app"
                 title="Quick Lock"
-                className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white inline-flex items-center justify-center transition-colors"
+                className="w-9 h-9 rounded-full hover:bg-white/15 text-white/95 hover:text-white inline-flex items-center justify-center transition-colors"
               >
                 <Lock className="w-4 h-4" />
               </button>
@@ -427,7 +427,7 @@ export function Sidebar({
               onClick={onOpenCreateStatus}
               aria-label="Camera / Add Status"
               title="Add Status"
-              className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
+              className="w-9 h-9 rounded-full hover:bg-white/15 text-white/95 hover:text-white flex items-center justify-center transition-colors"
             >
               <Camera className="w-5 h-5" />
             </button>
@@ -436,7 +436,9 @@ export function Sidebar({
               onClick={() => setShowSearchBar((v) => !v)}
               aria-label="Toggle search"
               title="Search"
-              className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                showSearchBar ? 'bg-white/20 text-white' : 'hover:bg-white/15 text-white/95 hover:text-white'
+              }`}
             >
               <Search className="w-5 h-5" />
             </button>
@@ -446,7 +448,7 @@ export function Sidebar({
                 onClick={() => setShowTopMenu((v) => !v)}
                 aria-label="Menu"
                 title="More options"
-                className="w-9 h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white flex items-center justify-center transition-colors"
+                className="w-9 h-9 rounded-full hover:bg-white/15 text-white/95 hover:text-white flex items-center justify-center transition-colors"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
@@ -458,7 +460,7 @@ export function Sidebar({
                   />
                   <div
                     onClick={() => setShowTopMenu(false)}
-                    className="absolute right-0 top-11 w-48 rounded-xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-xl border border-black/10 dark:border-white/10 py-1.5 text-sm z-40"
+                    className="absolute right-0 top-full mt-1.5 w-52 rounded-2xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-[#D4DDE4] dark:border-white/10 py-1.5 text-sm z-40"
                   >
                   <button
                     type="button"
@@ -523,8 +525,8 @@ export function Sidebar({
 
         {/* Search Input */}
         {showSearchBar && activeTab !== 'status' && activeTab !== 'communities' && activeTab !== 'settings' && (
-          <div className="px-3 pt-2.5 pb-2.5 shrink-0 bg-white dark:bg-[#111B21]">
-            <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#EAF5FE] dark:bg-[#202C33]">
+          <div className="px-3 pt-2.5 pb-2.5 shrink-0 bg-white dark:bg-[#111B21] border-b border-[#E5EAEE] dark:border-white/5">
+            <div className="flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#F1F5F8] dark:bg-[#202C33] border border-[#D5DDE3] dark:border-white/10 focus-within:border-[#00A884] focus-within:bg-white dark:focus-within:bg-[#26353E] transition-colors">
               <Search className="w-4 h-4 text-[#3F4946] dark:text-[#8696A0] shrink-0" />
               <input
                 type="text"
@@ -546,10 +548,10 @@ export function Sidebar({
                     key={f}
                     type="button"
                     onClick={() => setChatFilter(f)}
-                    className={`px-3.5 py-1 rounded-full text-xs font-medium capitalize transition-colors ${
+                    className={`px-3.5 py-1 rounded-full text-xs capitalize border transition-colors ${
                       chatFilter === f
-                        ? 'bg-[#8CF1E1]/70 text-[#00453D] dark:bg-[#00A884]/25 dark:text-[#25D366] font-semibold'
-                        : 'bg-[#E5EFF8] dark:bg-[#202C33] text-[#3F4946] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-[#E9EDEF]'
+                        ? 'bg-[#D7F4EC] border-[#00A884]/45 text-[#064E45] dark:bg-[#00A884]/25 dark:border-[#00A884]/40 dark:text-[#25D366] font-semibold'
+                        : 'bg-[#ECF1F4] border-[#D4DDE4] dark:bg-[#202C33] dark:border-white/10 text-[#3B4A54] dark:text-[#AEBAC1] hover:bg-[#E1E8EE] dark:hover:bg-[#2A3942] font-medium'
                     }`}
                   >
                     {f}
@@ -744,7 +746,7 @@ export function Sidebar({
                       }}
                       aria-label="Delete chat"
                       title="Delete chat"
-                      className="mr-2 w-8 h-8 rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-500/10 text-[#8696A0] hover:text-red-500 flex items-center justify-center transition-all shrink-0"
+                      className="hidden md:flex mr-2 w-8 h-8 rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-500/10 text-[#667781] hover:text-red-500 items-center justify-center transition-all shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -779,7 +781,7 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={onOpenSecondTab}
-                    className="flex-1 py-2 px-3 rounded-lg bg-white dark:bg-[#202C33] hover:bg-black/5 dark:hover:bg-[#2A3942] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] border border-black/5 dark:border-white/10 flex items-center justify-center gap-1.5 transition-colors"
+                    className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-[#202C33] hover:bg-[#EDF2F5] dark:hover:bg-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] border border-[#CFD8DE] dark:border-white/10 shadow-2xs flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-[#00A884]" />
                     <span>Open 2nd Tab</span>
@@ -787,14 +789,14 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => onSelectTab('contacts')}
-                    className="flex-1 py-2 px-3 rounded-lg bg-white dark:bg-[#202C33] hover:bg-black/5 dark:hover:bg-[#2A3942] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] border border-black/5 dark:border-white/10 flex items-center justify-center gap-1.5 transition-colors"
+                    className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-[#202C33] hover:bg-[#EDF2F5] dark:hover:bg-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] border border-[#CFD8DE] dark:border-white/10 shadow-2xs flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Users className="w-3.5 h-3.5 text-[#00A884]" />
                     <span>Find Contacts</span>
                   </button>
                 </div>
               </div>
-              <div className="py-5 px-4 flex items-center justify-center gap-1.5 text-[11px] text-[#667781] dark:text-[#8696A0] pb-20">
+              <div className="py-5 px-4 flex items-center justify-center gap-1.5 text-[11px] text-[#667781] dark:text-[#8696A0] pb-24">
                 <Lock className="w-3 h-3 shrink-0" />
                 <span>Your personal messages are</span>
                 <span className="text-[#008069] dark:text-[#25D366] font-medium">end-to-end encrypted</span>
@@ -855,7 +857,7 @@ export function Sidebar({
                     type="button"
                     onClick={onOpenCreateStatus}
                     title="Text Status"
-                    className="w-9 h-9 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-black/10 text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center"
+                    className="w-9 h-9 rounded-full bg-[#ECF1F4] dark:bg-[#202C33] border border-[#D4DDE4] dark:border-white/10 hover:bg-[#DFE7EC] dark:hover:bg-[#2A3942] text-[#3B4A54] dark:text-[#AEBAC1] flex items-center justify-center transition-colors"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -863,7 +865,7 @@ export function Sidebar({
                     type="button"
                     onClick={onOpenCreateStatus}
                     title="Photo Status"
-                    className="w-9 h-9 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-black/10 text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center"
+                    className="w-9 h-9 rounded-full bg-[#ECF1F4] dark:bg-[#202C33] border border-[#D4DDE4] dark:border-white/10 hover:bg-[#DFE7EC] dark:hover:bg-[#2A3942] text-[#3B4A54] dark:text-[#AEBAC1] flex items-center justify-center transition-colors"
                   >
                     <Camera className="w-4 h-4" />
                   </button>
@@ -1016,7 +1018,7 @@ export function Sidebar({
                         key={grp.id}
                         type="button"
                         onClick={() => onSelectConv(grp.id)}
-                        className="w-full text-left rounded-2xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 p-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#2A3942] transition-colors space-y-2 shadow-2xs"
+                        className="w-full text-left rounded-2xl bg-[#F7F9FA] dark:bg-[#202C33] border border-[#D5DDE3] dark:border-white/10 p-3.5 hover:bg-[#EDF2F5] dark:hover:bg-[#2A3942] transition-colors space-y-2 shadow-2xs"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-3 min-w-0">
@@ -1057,10 +1059,10 @@ export function Sidebar({
                     key={f}
                     type="button"
                     onClick={() => setCallsFilter(f)}
-                    className={`px-3.5 py-1 rounded-full text-xs font-medium capitalize transition-colors ${
+                    className={`px-3.5 py-1 rounded-full text-xs capitalize border transition-colors ${
                       callsFilter === f
-                        ? 'bg-[#8CF1E1]/70 text-[#00453D] dark:bg-[#00A884]/25 dark:text-[#25D366] font-semibold'
-                        : 'bg-[#E5EFF8] dark:bg-[#202C33] text-[#3F4946] dark:text-[#8696A0]'
+                        ? 'bg-[#D7F4EC] border-[#00A884]/45 text-[#064E45] dark:bg-[#00A884]/25 dark:border-[#00A884]/40 dark:text-[#25D366] font-semibold'
+                        : 'bg-[#ECF1F4] border-[#D4DDE4] dark:bg-[#202C33] dark:border-white/10 text-[#3B4A54] dark:text-[#AEBAC1] font-medium'
                     }`}
                   >
                     {f}
@@ -1431,10 +1433,10 @@ export function Sidebar({
                       </div>
                     </div>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 border ${
                         bellSoundEnabled
-                          ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
-                          : 'bg-black/10 dark:bg-white/10 text-[#667781] dark:text-[#8696A0]'
+                          ? 'bg-[#D7F4EC] border-[#00A884]/35 text-[#064E45] dark:bg-[#00A884]/20 dark:border-[#00A884]/35 dark:text-[#25D366]'
+                          : 'bg-[#ECF1F4] border-[#D4DDE4] dark:bg-white/10 dark:border-white/10 text-[#3B4A54] dark:text-[#AEBAC1]'
                       }`}
                     >
                       {bellSoundEnabled ? 'ON' : 'OFF'}
@@ -1604,14 +1606,14 @@ export function Sidebar({
 
         {/* Floating Action Button (FAB) */}
         {(activeTab === 'chats' || activeTab === 'status' || activeTab === 'communities' || activeTab === 'calls') && (
-          <div className="absolute bottom-18 md:bottom-5 right-4 z-20 flex flex-col items-end gap-2.5">
+          <div className="absolute fab-safe-bottom right-4 z-20 flex flex-col items-end gap-2.5">
             {activeTab === 'status' && (
               <button
                 type="button"
                 onClick={onOpenCreateStatus}
                 aria-label="Text status"
                 title="Text status"
-                className="w-10 h-10 rounded-full bg-[#EAF5FE] dark:bg-[#233138] text-[#00453D] dark:text-[#E9EDEF] shadow-md flex items-center justify-center hover:scale-105 transition-transform"
+                className="w-10 h-10 rounded-full bg-white dark:bg-[#233138] border border-[#CFD8DE] dark:border-white/15 text-[#075E54] dark:text-[#E9EDEF] shadow-lg flex items-center justify-center hover:scale-105 transition-transform"
               >
                 <Pencil className="w-4 h-4" />
               </button>
@@ -1638,21 +1640,21 @@ export function Sidebar({
         {/* Mobile Bottom Tab Bar (Chats, Updates, Communities, Calls) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden min-h-[56px] safe-pb bg-white dark:bg-[#202C33] border-t border-black/5 dark:border-white/5 grid grid-cols-4 shrink-0"
+          className="md:hidden pt-1.5 footer-safe bg-[#F8FAFB] dark:bg-[#202C33] border-t border-[#D4DDE4] dark:border-white/10 shadow-[0_-4px_14px_rgba(11,20,26,0.06)] grid grid-cols-4 shrink-0 z-20"
         >
           <button
             type="button"
             onClick={() => onSelectTab('chats')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium ${
               activeTab === 'chats'
-                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
+                ? 'text-[#064E45] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
-            <div className="relative">
+            <div className={`relative px-3.5 py-0.5 rounded-full transition-colors ${activeTab === 'chats' ? 'bg-[#D7F4EC] dark:bg-[#00A884]/25' : ''}`}>
               <MessageSquare className="w-5 h-5" />
               {totalUnread > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-[#002109] text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-[#002109] text-[10px] font-bold flex items-center justify-center">
                   {totalUnread > 99 ? '99+' : totalUnread}
                 </span>
               )}
@@ -1662,16 +1664,16 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onSelectTab('status')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium ${
               activeTab === 'status'
-                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
+                ? 'text-[#064E45] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
-            <div className="relative">
+            <div className={`relative px-3.5 py-0.5 rounded-full transition-colors ${activeTab === 'status' ? 'bg-[#D7F4EC] dark:bg-[#00A884]/25' : ''}`}>
               <CircleDot className="w-5 h-5" />
               {unviewedStatusesCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#25D366]" />
+                <span className="absolute top-0.5 right-2.5 w-2 h-2 rounded-full bg-[#25D366]" />
               )}
             </div>
             <span>Updates</span>
@@ -1679,25 +1681,29 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onSelectTab('communities')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium ${
               activeTab === 'communities'
-                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
+                ? 'text-[#064E45] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
-            <Building2 className="w-5 h-5" />
+            <div className={`px-3.5 py-0.5 rounded-full transition-colors ${activeTab === 'communities' ? 'bg-[#D7F4EC] dark:bg-[#00A884]/25' : ''}`}>
+              <Building2 className="w-5 h-5" />
+            </div>
             <span>Communities</span>
           </button>
           <button
             type="button"
             onClick={() => onSelectTab('calls')}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium ${
               activeTab === 'calls'
-                ? 'text-[#075E54] dark:text-[#25D366] font-semibold'
+                ? 'text-[#064E45] dark:text-[#25D366] font-semibold'
                 : 'text-[#54656F] dark:text-[#AEBAC1]'
             }`}
           >
-            <Phone className="w-5 h-5" />
+            <div className={`px-3.5 py-0.5 rounded-full transition-colors ${activeTab === 'calls' ? 'bg-[#D7F4EC] dark:bg-[#00A884]/25' : ''}`}>
+              <Phone className="w-5 h-5" />
+            </div>
             <span>Calls</span>
           </button>
         </nav>

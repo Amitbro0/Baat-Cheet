@@ -552,7 +552,7 @@ export function CallOverlay({
       ))}
 
       {/* Top Bar */}
-      <div className="relative z-20 flex items-center justify-between px-4 sm:px-6 py-3.5 safe-pt bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+      <div className="relative z-20 flex items-center justify-between px-3.5 sm:px-6 header-safe bg-gradient-to-b from-black/80 via-black/40 to-transparent">
         <div className="flex items-center gap-2">
           <button
             type="button"

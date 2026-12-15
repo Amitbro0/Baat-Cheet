@@ -191,7 +191,7 @@ export function CameraCaptureModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col">
+    <div className="fixed inset-0 z-50 bg-black/95 text-white flex flex-col safe-pt safe-pb">
       {/* Top Bar */}
       <div className="px-4 py-3.5 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent z-10">
         <button

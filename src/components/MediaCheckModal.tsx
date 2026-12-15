@@ -95,8 +95,8 @@ export function MediaCheckModal({ onClose }: MediaCheckModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 safe-pt safe-pb">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-[#D4DDE4] dark:border-white/10 overflow-hidden max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <div className="px-5 py-4 flex items-center justify-between border-b border-black/5 dark:border-white/10">
           <div>
             <h3 className="text-base font-semibold">Audio & Video Check</h3>
@@ -162,10 +162,10 @@ export function MediaCheckModal({ onClose }: MediaCheckModalProps) {
               <button
                 type="button"
                 onClick={toggleMic}
-                className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition-colors ${
                   micEnabled
-                    ? 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
-                    : 'bg-red-500/15 text-red-600 dark:text-red-400'
+                    ? 'bg-[#ECF1F4] dark:bg-[#2A3942] border-[#D4DDE4] dark:border-white/10 text-[#111B21] dark:text-[#E9EDEF]'
+                    : 'bg-red-500/15 border-red-500/30 text-red-600 dark:text-red-400'
                 }`}
               >
                 {micEnabled ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
@@ -174,10 +174,10 @@ export function MediaCheckModal({ onClose }: MediaCheckModalProps) {
               <button
                 type="button"
                 onClick={toggleCam}
-                className={`px-3.5 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition-colors ${
                   camEnabled
-                    ? 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
-                    : 'bg-red-500/15 text-red-600 dark:text-red-400'
+                    ? 'bg-[#ECF1F4] dark:bg-[#2A3942] border-[#D4DDE4] dark:border-white/10 text-[#111B21] dark:text-[#E9EDEF]'
+                    : 'bg-red-500/15 border-red-500/30 text-red-600 dark:text-red-400'
                 }`}
               >
                 {camEnabled ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}

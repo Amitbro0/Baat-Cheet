@@ -676,16 +676,16 @@ export function ChatWindow({
             <button
               type="button"
               onClick={onOpenSecondTab}
-              className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] hover:bg-[#F5F6F6] dark:hover:bg-[#32434D] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium border border-black/10 dark:border-white/10 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] hover:bg-[#E9EFF3] dark:hover:bg-[#32434D] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium border border-[#CBD5DC] dark:border-white/10 shadow-2xs transition-colors"
             >
               Open 2nd Tab to Test
             </button>
             <button
               type="button"
               onClick={onOpenSelfCheck}
-              className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] hover:bg-[#F5F6F6] dark:hover:bg-[#32434D] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium border border-black/10 dark:border-white/10 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] hover:bg-[#E9EFF3] dark:hover:bg-[#32434D] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium border border-[#CBD5DC] dark:border-white/10 shadow-2xs transition-colors"
             >
-              Test Cam & Mic
+              Test Cam &amp; Mic
             </button>
           </div>
         </div>
@@ -711,7 +711,7 @@ export function ChatWindow({
       <div className="flex-1 h-full flex flex-col min-w-0">
         {/* Chat Header OR Multi-Select Toolbar */}
         {selectMode ? (
-          <header className="min-h-16 safe-pt px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20">
+          <header className="header-safe px-3 sm:px-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between gap-3 shrink-0 z-20 shadow-xs">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -760,13 +760,13 @@ export function ChatWindow({
             </div>
           </header>
         ) : (
-          <header className={`min-h-16 safe-pt px-2 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/10 dark:border-white/5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 ${headerMenuOpen ? 'z-30' : 'z-20'} relative shadow-xs`}>
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <header className={`header-safe px-2.5 sm:px-4 bg-[#075E54] dark:bg-[#202C33] text-white border-b border-black/15 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 ${headerMenuOpen ? 'z-30' : 'z-20'} relative shadow-xs`}>
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={onBackMobile}
                 aria-label="Back to chats"
-                className="md:hidden w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center text-white shrink-0"
+                className="md:hidden w-9 h-9 rounded-full hover:bg-white/15 active:bg-white/20 flex items-center justify-center text-white shrink-0"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -774,7 +774,7 @@ export function ChatWindow({
               <button
                 type="button"
                 onClick={() => setInfoOpen((v) => !v)}
-                className="flex items-center gap-2 sm:gap-3 min-w-0 text-left group"
+                className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left group"
               >
                 <Avatar
                   name={headerTitle}
@@ -786,18 +786,18 @@ export function ChatWindow({
                   isGroup={conversation.type === 'group'}
                   isSelf={conversation.type === 'self'}
                 />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1">
-                    <h2 className="text-[14.5px] sm:text-[15px] font-semibold text-white truncate group-hover:underline">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-[15px] sm:text-base font-semibold text-white truncate group-hover:underline">
                       {headerTitle}
                     </h2>
-                    {isMuted && <BellOff className="w-3.5 h-3.5 text-white/70 shrink-0" />}
+                    {isMuted && <BellOff className="w-3.5 h-3.5 text-white/75 shrink-0" />}
                   </div>
                   <p
                     className={`text-[11.5px] sm:text-xs truncate ${
                       typingEntries.length > 0 || (conversation.type === 'dm' && peerUser?.online)
                         ? 'text-[#8DD5C8] font-medium'
-                        : 'text-white/75 dark:text-[#8696A0]'
+                        : 'text-white/80 dark:text-[#8696A0]'
                     }`}
                   >
                     {headerSubtitle}
@@ -806,7 +806,7 @@ export function ChatWindow({
               </button>
             </div>
 
-            <div className="flex items-center gap-0 sm:gap-1 shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
               {conversation.type !== 'self' && (
                 <>
                   <button
@@ -814,10 +814,10 @@ export function ChatWindow({
                     onClick={() => onRingBell(peerUser?.id)}
                     aria-label="Ring Bell to bring online"
                     title={peerUser && !peerUser.online ? `Ring ${peerUser.name} to come online` : 'Send Bell alert'}
-                    className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors relative ${
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors relative ${
                       peerUser && !peerUser.online
                         ? 'bg-amber-400/20 text-amber-200 hover:bg-amber-400/30 hover:text-white'
-                        : 'hover:bg-white/15 text-white/90 hover:text-white'
+                        : 'hover:bg-white/15 text-white/95 hover:text-white'
                     }`}
                   >
                     <Bell className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
@@ -830,7 +830,7 @@ export function ChatWindow({
                     onClick={() => onStartCall('video')}
                     aria-label="Start video call"
                     title="Video call"
-                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/95 hover:text-white transition-colors"
                   >
                     <Video className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                   </button>
@@ -839,37 +839,19 @@ export function ChatWindow({
                     onClick={() => onStartCall('audio')}
                     aria-label="Start audio call"
                     title="Voice call"
-                    className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white transition-colors"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/95 hover:text-white transition-colors"
                   >
                     <Phone className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                   </button>
                 </>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setHeaderMenuOpen(false);
-                  setMenuMsgId(null);
-                  setSearchOpen((v) => !v);
-                  setSearchQuery('');
-                }}
-                aria-label="Search messages"
-                title="Search messages"
-                className={`hidden min-[380px]:flex w-8 h-8 sm:w-10 sm:h-10 rounded-full items-center justify-center transition-colors ${
-                  searchOpen
-                    ? 'bg-white/20 text-white'
-                    : 'hover:bg-white/15 text-white/90 hover:text-white'
-                }`}
-              >
-                <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
-              </button>
               {onLockVault && (
                 <button
                   type="button"
                   onClick={onLockVault}
                   aria-label="Lock app"
                   title="Quick Lock"
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-white/15 text-white/90 hover:text-white inline-flex items-center justify-center transition-colors"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 text-white/95 hover:text-white inline-flex items-center justify-center transition-colors"
                 >
                   <Lock className="w-4 h-4" />
                 </button>
@@ -884,36 +866,36 @@ export function ChatWindow({
                 }}
                 aria-label="Chat options"
                 title="More options"
-                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/90 hover:text-white"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white/15 flex items-center justify-center text-white/95 hover:text-white"
               >
                 <MoreVertical className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Chat Header Dropdown Menu */}
+            {/* Chat Header Dropdown Menu (Search moved inside 3-dot menu for clean spacing) */}
             {headerMenuOpen && (
               <div
                 onClick={() => setHeaderMenuOpen(false)}
-                className="absolute right-3 top-14 z-30 w-52 rounded-xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 py-1.5 text-sm text-[#111B21] dark:text-[#E9EDEF]"
+                className="absolute right-2 sm:right-3 top-full mt-1.5 z-30 w-56 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-[#D4DDE4] dark:border-white/10 py-1.5 text-sm text-[#111B21] dark:text-[#E9EDEF]"
               >
-                <button
-                  type="button"
-                  onClick={() => setInfoOpen(true)}
-                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#182229] text-left"
-                >
-                  <Info className="w-4 h-4 text-[#667781]" />
-                  <span>{conversation.type === 'group' ? 'Group info' : 'Contact info'}</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => {
                     setSearchOpen((v) => !v);
                     setSearchQuery('');
                   }}
-                  className="min-[380px]:hidden w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#F5F6F6] dark:hover:bg-[#182229] text-left"
+                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#F0F4F6] dark:hover:bg-[#182229] text-left"
                 >
-                  <Search className="w-4 h-4 text-[#667781]" />
+                  <Search className="w-4 h-4 text-[#008069] dark:text-[#25D366]" />
                   <span>{searchOpen ? 'Close search' : 'Search messages'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(true)}
+                  className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#F0F4F6] dark:hover:bg-[#182229] text-left"
+                >
+                  <Info className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
+                  <span>{conversation.type === 'group' ? 'Group info' : 'Contact info'}</span>
                 </button>
                 <button
                   type="button"
@@ -987,7 +969,7 @@ export function ChatWindow({
 
         {/* Pinned Message Banner */}
         {pinnedMessage && (
-          <div className="px-4 py-2 bg-white/95 dark:bg-[#182229] border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-3 z-10">
+          <div className="px-3 sm:px-4 py-2 bg-[#F7F9FA]/95 dark:bg-[#182229] border-b border-[#D5DDE3] dark:border-white/10 flex items-center justify-between gap-3 z-10">
             <button
               type="button"
               onClick={() => scrollToMessage(pinnedMessage.id)}
@@ -995,8 +977,8 @@ export function ChatWindow({
             >
               <Pin className="w-4 h-4 text-[#00A884] shrink-0" />
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-[#00A884]">Pinned message</p>
-                <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] truncate">
+                <p className="text-[11px] font-semibold text-[#008069] dark:text-[#25D366]">Pinned message</p>
+                <p className="text-xs text-[#3B4A54] dark:text-[#AEBAC1] truncate">
                   {pinnedMessage.kind === 'image'
                     ? 'Photo'
                     : pinnedMessage.kind === 'audio'
@@ -1011,7 +993,7 @@ export function ChatWindow({
               type="button"
               onClick={() => onPinMessage(pinnedMessage.id)}
               aria-label="Unpin message"
-              className="w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#667781]"
+              className="w-7 h-7 rounded-full bg-black/[0.05] dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1500,7 +1482,7 @@ export function ChatWindow({
                       </div>
                     ) : msg.kind === 'location' && msg.location ? (
                       <div className="min-w-[220px] space-y-2 pr-4">
-                        <div className="rounded-lg overflow-hidden bg-emerald-950/20 border border-black/10 dark:border-white/10 p-3 flex items-center gap-3">
+                        <div className="rounded-lg overflow-hidden bg-[#E8F4F0] dark:bg-emerald-950/35 border border-[#C6E0D6] dark:border-white/10 p-3 flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0">
                             <MapPin className="w-5 h-5" />
                           </div>
@@ -1670,10 +1652,10 @@ export function ChatWindow({
                                 e.stopPropagation();
                                 onReactMessage(msg.id, emoji);
                               }}
-                              className={`px-1.5 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-colors ${
+                              className={`px-2 py-0.5 rounded-full text-xs flex items-center gap-1 border transition-colors ${
                                 iReacted
-                                  ? 'bg-[#00A884]/15 border-[#00A884]/40 text-[#111B21] dark:text-white'
-                                  : 'bg-white/80 dark:bg-[#111B21]/70 border-black/10 dark:border-white/10'
+                                  ? 'bg-[#D6F5EC] dark:bg-[#00A884]/25 border-[#00A884]/50 text-[#064E45] dark:text-white font-semibold'
+                                  : 'bg-[#EEF2F5] dark:bg-[#111B21]/75 border-[#CFD8DE] dark:border-white/15 text-[#111B21] dark:text-[#E9EDEF]'
                               }`}
                             >
                               <span>{emoji}</span>
@@ -1851,8 +1833,8 @@ export function ChatWindow({
 
         {/* Blocked Contact Banner OR Composer */}
         {isPeerBlocked ? (
-          <div className="bg-[#F0F2F5] dark:bg-[#202C33] px-4 py-3 border-t border-black/5 dark:border-white/5 text-center space-y-2">
-            <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+          <div className="bg-[#F0F2F5] dark:bg-[#202C33] px-4 pt-3 footer-safe border-t border-[#D5DDE3] dark:border-white/10 text-center space-y-2">
+            <p className="text-xs text-[#54656F] dark:text-[#8696A0]">
               You blocked {peerUser?.name}. Unblock to send messages or call.
             </p>
             <button
@@ -1864,10 +1846,10 @@ export function ChatWindow({
             </button>
           </div>
         ) : (
-          <footer className={`bg-[#F0F2F5] dark:bg-[#202C33] px-3 sm:px-4 py-2.5 safe-pb border-t border-black/5 dark:border-white/5 shrink-0 relative ${showEmoji || showAttachMenu ? 'z-30' : ''}`}>
+          <footer className={`bg-[#ECEFF2] dark:bg-[#202C33] px-2.5 sm:px-4 pt-2 footer-safe border-t border-[#D5DDE3] dark:border-white/10 shrink-0 relative ${showEmoji || showAttachMenu ? 'z-30' : ''}`}>
             {/* Reply / Edit Banner */}
             {(replyTo || editingMsg) && (
-              <div className="mb-2 flex items-center justify-between gap-3 bg-white dark:bg-[#2A3942] rounded-xl px-3 py-2 border border-black/5 dark:border-white/5">
+              <div className="mb-2 flex items-center justify-between gap-3 bg-white dark:bg-[#2A3942] rounded-xl px-3 py-2 border border-[#D4DDE4] dark:border-white/10 shadow-2xs">
                 <div className="flex items-stretch gap-2.5 min-w-0">
                   <span className="w-[3px] rounded-full bg-[#00A884] shrink-0" />
                   <div className="min-w-0">
@@ -1876,7 +1858,7 @@ export function ChatWindow({
                         ? 'Editing message'
                         : `Replying to ${replyTo!.senderId === currentUser.id ? 'yourself' : replyTo!.senderName}`}
                     </p>
-                    <p className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                    <p className="text-xs text-[#54656F] dark:text-[#8696A0] truncate">
                       {editingMsg
                         ? editingMsg.text
                         : replyTo!.kind === 'image'
@@ -1897,7 +1879,7 @@ export function ChatWindow({
                     }
                   }}
                   aria-label="Cancel"
-                  className="w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#667781]"
+                  className="w-7 h-7 rounded-full bg-[#EEF2F5] dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1] shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1906,7 +1888,7 @@ export function ChatWindow({
 
             {/* Emoji Picker Popover */}
             {showEmoji && (
-              <div className="absolute bottom-16 left-3 z-30 w-72 max-w-[calc(100vw-24px)] p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-xl border border-black/10 dark:border-white/10 grid grid-cols-8 gap-1">
+              <div className="absolute bottom-full mb-2 left-2.5 sm:left-4 z-30 w-72 max-w-[calc(100vw-20px)] p-3 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-[#D0D8DE] dark:border-white/15 grid grid-cols-8 gap-1">
                 {EMOJI_PALETTE.map((emoji) => (
                   <button
                     key={emoji}
@@ -1927,7 +1909,7 @@ export function ChatWindow({
 
             {/* Daily-Use WhatsApp Attachment Grid Popover */}
             {showAttachMenu && (
-              <div className="absolute bottom-16 left-3 sm:left-12 z-30 w-72 max-w-[calc(100vw-24px)] rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="absolute bottom-full mb-2 left-2.5 sm:left-12 z-30 w-72 max-w-[calc(100vw-20px)] rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-[#D0D8DE] dark:border-white/15 p-3.5 grid grid-cols-3 gap-2.5 text-xs text-[#111B21] dark:text-[#E9EDEF]">
                 <button
                   type="button"
                   onClick={() => {
@@ -2109,7 +2091,7 @@ export function ChatWindow({
                   />
                 </div>
 
-                <div className="flex-1 min-w-0 bg-white dark:bg-[#2A3942] rounded-2xl pl-3 sm:pl-4 pr-1.5 sm:pr-2 py-1.5 border border-black/5 dark:border-white/5 flex flex-col">
+                <div className="flex-1 min-w-0 bg-white dark:bg-[#2A3942] rounded-2xl pl-3 sm:pl-4 pr-1.5 sm:pr-2 py-1.5 border border-[#CFD8DE] dark:border-white/10 shadow-2xs flex flex-col">
                   {sendMode !== 'normal' && !editingMsg && (
                     <div className="flex items-center justify-between gap-2 pb-1 mb-1 border-b border-black/5 dark:border-white/5 text-[11px] font-semibold">
                       <span
@@ -2260,13 +2242,13 @@ export function ChatWindow({
 
       {/* Contact / Group Info Drawer */}
       {infoOpen && (
-        <aside className="absolute inset-0 md:static md:w-80 lg:w-96 h-full bg-white dark:bg-[#111B21] border-l border-black/10 dark:border-white/10 flex flex-col z-40">
-          <div className="min-h-16 safe-pt px-4 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center gap-3 shrink-0">
+        <aside className="absolute inset-0 md:static md:w-80 lg:w-96 h-full bg-white dark:bg-[#111B21] border-l border-[#D5DDE3] dark:border-white/10 flex flex-col z-40">
+          <div className="header-safe px-4 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-[#D5DDE3] dark:border-white/10 flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setInfoOpen(false)}
               aria-label="Close info"
-              className="w-9 h-9 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#54656F] dark:text-[#AEBAC1]"
+              className="w-9 h-9 rounded-full bg-white dark:bg-white/10 border border-[#D5DDE3] dark:border-white/10 hover:bg-[#E4E9EE] dark:hover:bg-white/20 flex items-center justify-center text-[#3B4A54] dark:text-[#AEBAC1]"
             >
               <X className="w-5 h-5" />
             </button>
@@ -2318,7 +2300,7 @@ export function ChatWindow({
                       <button
                         type="button"
                         onClick={() => onRingBell(peerUser?.id)}
-                        className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors"
                       >
                         <Bell className="w-4 h-4" />
                         <span>Ring Bell</span>
@@ -2326,7 +2308,7 @@ export function ChatWindow({
                       <button
                         type="button"
                         onClick={() => onStartCall('audio')}
-                        className="px-4 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        className="px-4 py-2 rounded-xl bg-[#ECF1F4] dark:bg-[#202C33] hover:bg-[#00A884]/15 border border-[#D4DDE4] dark:border-white/10 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center gap-1.5 transition-colors"
                       >
                         <Phone className="w-4 h-4" />
                         <span>Audio</span>
@@ -2334,7 +2316,7 @@ export function ChatWindow({
                       <button
                         type="button"
                         onClick={() => onStartCall('video')}
-                        className="px-4 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        className="px-4 py-2 rounded-xl bg-[#ECF1F4] dark:bg-[#202C33] hover:bg-[#00A884]/15 border border-[#D4DDE4] dark:border-white/10 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center gap-1.5 transition-colors"
                       >
                         <Video className="w-4 h-4" />
                         <span>Video</span>
@@ -2625,7 +2607,7 @@ export function ChatWindow({
             type="button"
             onClick={() => setLightboxSrc(null)}
             aria-label="Close image"
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+            className="absolute top-[calc(1rem+var(--safe-top))] right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
           >
             <X className="w-6 h-6" />
           </button>

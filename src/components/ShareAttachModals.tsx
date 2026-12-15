@@ -60,11 +60,11 @@ export function LocationShareModal({ onClose, onSendLocation }: LocationShareMod
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4 safe-pt safe-pb"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-[#D4DDE4] dark:border-white/10 overflow-hidden max-h-[calc(100dvh-2rem)] overflow-y-auto"
       >
         <div className="px-5 py-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between border-b border-black/10 dark:border-white/10">
           <div className="flex items-center gap-2.5">
@@ -122,7 +122,7 @@ export function LocationShareModal({ onClose, onSendLocation }: LocationShareMod
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="e.g. Home, Office, Cafe"
                 maxLength={80}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F5F7] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-[#00A884]"
               />
             </div>
 
@@ -136,7 +136,7 @@ export function LocationShareModal({ onClose, onSendLocation }: LocationShareMod
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Enter street, area, or landmark..."
                 maxLength={140}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F5F7] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-[#00A884]"
               />
             </div>
           </div>
@@ -145,7 +145,7 @@ export function LocationShareModal({ onClose, onSendLocation }: LocationShareMod
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942]"
+              className="px-4 py-2 rounded-xl text-sm font-medium bg-[#ECF1F4] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-[#3B4A54] dark:text-[#AEBAC1] hover:bg-[#E1E8EE] dark:hover:bg-[#32434E]"
             >
               Cancel
             </button>
@@ -191,11 +191,11 @@ export function ContactShareModal({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4 safe-pt safe-pb"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden flex flex-col max-h-[80vh]"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-[#D4DDE4] dark:border-white/10 overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]"
       >
         <div className="px-5 py-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between border-b border-black/10 dark:border-white/10 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -213,7 +213,7 @@ export function ContactShareModal({
         </div>
 
         <div className="p-3 border-b border-black/5 dark:border-white/5 shrink-0">
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F2F5F7] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10">
             <Search className="w-4 h-4 text-[#667781]" />
             <input
               type="text"
@@ -295,7 +295,7 @@ export function ViewOnceViewerModal({
   return (
     <div
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed inset-0 z-50 bg-black text-white flex flex-col select-none"
+      className="fixed inset-0 z-50 bg-black text-white flex flex-col select-none safe-pt safe-pb"
     >
       <div className="px-4 py-4 flex items-center justify-between bg-gradient-to-b from-black/85 to-transparent">
         <div className="flex items-center gap-3">

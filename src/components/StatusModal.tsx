@@ -66,7 +66,7 @@ export function StatusComposerModal({ onClose, onPublish }: StatusComposerModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 safe-pt safe-pb">
       <div className="w-full max-w-md rounded-2xl bg-[#111B21] text-white shadow-2xl border border-white/10 overflow-hidden">
         <div className="px-4 py-3 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-2">
@@ -229,9 +229,9 @@ export function StatusViewerModal({
   const isMine = current.userId === currentUserId;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center select-none">
+    <div className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center select-none safe-pt safe-pb">
       {/* Progress segments */}
-      <div className="absolute top-3 inset-x-4 max-w-lg mx-auto flex items-center gap-1.5 z-20">
+      <div className="absolute top-[calc(0.75rem+var(--safe-top))] inset-x-4 max-w-lg mx-auto flex items-center gap-1.5 z-20">
         {posts.map((p, i) => (
           <div key={p.id} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
             <div
@@ -244,7 +244,7 @@ export function StatusViewerModal({
       </div>
 
       {/* Top Header */}
-      <div className="absolute top-7 inset-x-4 max-w-lg mx-auto flex items-center justify-between text-white z-20">
+      <div className="absolute top-[calc(1.75rem+var(--safe-top))] inset-x-4 max-w-lg mx-auto flex items-center justify-between text-white z-20">
         <div className="flex items-center gap-3">
           <Avatar
             name={author?.name || 'User'}
@@ -338,7 +338,7 @@ export function StatusViewerModal({
 
       {/* View count for own status */}
       {isMine && (
-        <div className="absolute bottom-5 flex items-center gap-1.5 text-white/80 text-xs font-mono-nums">
+        <div className="absolute bottom-[calc(1.25rem+var(--safe-bottom))] flex items-center gap-1.5 text-white/80 text-xs font-mono-nums">
           <Eye className="w-4 h-4" />
           <span>{Math.max(0, current.viewedBy.length - 1)} views</span>
         </div>

@@ -510,12 +510,16 @@ export default function App() {
     } else {
       root.classList.remove('dark');
     }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', vaultLocked ? '#000000' : darkMode ? '#202C33' : '#075E54');
+    }
     try {
       localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
     } catch {
       // Ignore
     }
-  }, [darkMode]);
+  }, [darkMode, vaultLocked]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -3136,7 +3140,7 @@ export default function App() {
   if (!savedProfile || !currentUser) {
     return (
       <>
-        <div className="h-[100dvh] w-full bg-[#EFEAE2] dark:bg-[#0B141A] flex items-center justify-center animate-fade-in">
+        <div className="h-[100dvh] w-full bg-[#EAF3F0] dark:bg-[#0B141A] flex items-center justify-center animate-fade-in">
           {!savedProfile ? (
             <OnboardingModal
               initialTab={onboardingDraft?.mode === 'login' ? 'login' : 'register'}
@@ -3145,15 +3149,22 @@ export default function App() {
               initialAbout={onboardingDraft?.about || 'Hey there! I am using BaatCheet.'}
               initialAvatarUrl={onboardingDraft?.avatarUrl}
               initialColor={onboardingDraft?.avatarColor || AVATAR_COLORS[0]}
+              darkMode={darkMode}
+              onToggleDark={() => setDarkMode((d) => !d)}
               serverError={authError}
               loginConflictMessage={loginConflictMessage}
               onClearConflict={() => setLoginConflictMessage(null)}
               onSubmit={handleOnboardingSubmit}
             />
           ) : (
-            <div className="flex flex-col items-center gap-3 text-[#54656F] dark:text-[#AEBAC1] animate-slide-up">
-              <div className="w-10 h-10 rounded-full border-3 border-[#00A884] border-t-transparent animate-spin" />
-              <p className="text-sm font-medium">Connecting to BaatCheet...</p>
+            <div className="flex flex-col items-center gap-3.5 px-7 py-6 rounded-3xl bg-white/90 dark:bg-[#202C33]/90 border border-[#D4DDE4] dark:border-white/10 shadow-xl text-[#111B21] dark:text-[#E9EDEF] animate-slide-up">
+              <div className="w-11 h-11 rounded-full border-3 border-[#00A884] border-t-transparent animate-spin" />
+              <div className="text-center">
+                <p className="text-sm font-semibold">Connecting to BaatCheet...</p>
+                <p className="text-[11px] text-[#54656F] dark:text-[#8696A0] mt-0.5">
+                  Syncing chats &amp; encryption keys
+                </p>
+              </div>
             </div>
           )}
         </div>
@@ -3166,14 +3177,14 @@ export default function App() {
     <>
       <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F0F2F5] dark:bg-[#111B21] relative">
       {wsStatus !== 'connected' && (
-        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-full bg-[#075E54]/95 text-white text-[11px] font-medium shadow-md flex items-center gap-1.5 animate-fade-in pointer-events-none">
+        <div className="fixed top-pill-safe left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-full bg-[#075E54]/95 text-white text-[11px] font-medium shadow-md flex items-center gap-1.5 animate-fade-in pointer-events-none">
           <span className="w-2 h-2 rounded-full bg-[#25D366] animate-pulse" />
           <span>{wsStatus === 'reconnecting' ? 'Reconnecting...' : 'Syncing...'}</span>
         </div>
       )}
       {showPermissionsSetup && (
-        <div className="fixed inset-x-0 bottom-16 sm:bottom-5 z-50 flex justify-center px-3 pointer-events-none animate-slide-up">
-          <div className="pointer-events-auto relative w-full max-w-sm rounded-2xl bg-white/98 dark:bg-[#1F2C34]/98 backdrop-blur-md shadow-2xl border border-black/10 dark:border-white/10 p-4">
+        <div className="fixed inset-x-0 fab-safe-bottom z-50 flex justify-center px-3 pointer-events-none animate-slide-up">
+          <div className="pointer-events-auto relative w-full max-w-sm rounded-2xl bg-white/98 dark:bg-[#1F2C34]/98 backdrop-blur-md shadow-2xl border border-[#CFD8DE] dark:border-white/15 p-4">
             <button
               type="button"
               onClick={() => {
@@ -3188,7 +3199,7 @@ export default function App() {
               }}
               aria-label="Close setup popup"
               title="Close"
-              className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-[#667781] dark:text-[#AEBAC1] flex items-center justify-center text-sm font-bold transition-colors"
+              className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-[#EFF3F6] dark:bg-white/10 hover:bg-[#DFE6EC] dark:hover:bg-white/20 text-[#3B4A54] dark:text-[#AEBAC1] flex items-center justify-center text-sm font-bold transition-colors"
             >
               ✕
             </button>
@@ -3272,7 +3283,7 @@ export default function App() {
                     // Ignore
                   }
                 }}
-                className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white transition-colors"
+                className="px-3 py-2 rounded-xl bg-[#ECF1F4] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-xs font-semibold text-[#3B4A54] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white transition-colors"
               >
                 Close
               </button>
@@ -3285,7 +3296,7 @@ export default function App() {
         </div>
       )}
       {!showPermissionsSetup && notifPermission === 'default' && !pushDismissed && (
-        <div className="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] px-3.5 py-2 rounded-2xl bg-[#111B21]/95 dark:bg-[#202C33]/95 text-white text-xs shadow-xl border border-white/10 flex items-center gap-2.5 animate-slide-up">
+        <div className="fixed fab-safe-bottom left-1/2 -translate-x-1/2 z-40 max-w-[92vw] px-3.5 py-2 rounded-2xl bg-[#111B21]/95 dark:bg-[#202C33]/95 text-white text-xs shadow-xl border border-white/15 flex items-center gap-2.5 animate-slide-up">
           <span>🔔</span>
           <span className="truncate">Enable alerts for offline calls &amp; Bell ring</span>
           <button
@@ -3623,17 +3634,17 @@ export default function App() {
       {callPermModal && (
         <div
           onClick={() => setCallPermModal(null)}
-          className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 safe-pt safe-pb animate-fade-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-5 space-y-3.5 animate-slide-up"
+            className="relative w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-[#CFD8DE] dark:border-white/15 p-5 space-y-3.5 animate-slide-up max-h-[calc(100dvh-2rem)] overflow-y-auto"
           >
             <button
               type="button"
               onClick={() => setCallPermModal(null)}
               aria-label="Close"
-              className="absolute top-3 right-3 w-7 h-7 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-[#667781] dark:text-[#AEBAC1] flex items-center justify-center text-sm font-bold"
+              className="absolute top-3 right-3 w-7 h-7 rounded-full bg-[#EFF3F6] dark:bg-white/10 hover:bg-[#DFE6EC] dark:hover:bg-white/20 text-[#3B4A54] dark:text-[#AEBAC1] flex items-center justify-center text-sm font-bold"
             >
               ✕
             </button>
@@ -3686,7 +3697,7 @@ export default function App() {
                       await handleStartCallForConv(target.convId, 'audio', undefined, true);
                     }
                   }}
-                  className="w-full py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold"
+                  className="w-full py-2 rounded-xl bg-[#ECF1F4] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold"
                 >
                   Continue with Voice Only
                 </button>
@@ -3699,7 +3710,7 @@ export default function App() {
                     setCallPermModal(null);
                     await handleAcceptIncomingCall(true, true);
                   }}
-                  className="w-full py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold"
+                  className="w-full py-2 rounded-xl bg-[#ECF1F4] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold"
                 >
                   Answer Listen-Only (No Mic)
                 </button>
@@ -3708,7 +3719,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCallPermModal(null)}
-                className="w-full py-1.5 text-xs text-[#667781] hover:text-[#111B21] dark:hover:text-white"
+                className="w-full py-2 rounded-xl border border-[#D4DDE4] dark:border-white/10 text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-[#F0F2F5] dark:hover:bg-white/5 hover:text-[#111B21] dark:hover:text-white"
               >
                 Cancel
               </button>
@@ -3762,7 +3773,7 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 md:bottom-6 z-50 px-4 py-2.5 rounded-xl bg-[#111B21] dark:bg-[#2A3942] text-white text-xs sm:text-sm font-medium shadow-xl border border-white/10">
+        <div className="fixed toast-safe-bottom left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-xl bg-[#111B21] dark:bg-[#2A3942] text-white text-xs sm:text-sm font-medium shadow-xl border border-white/15 text-center">
           {toast}
         </div>
       )}

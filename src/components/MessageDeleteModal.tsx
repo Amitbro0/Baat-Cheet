@@ -18,11 +18,11 @@ export function MessageDeleteModal({
   return (
     <div
       onClick={onCancel}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4 safe-pt safe-pb"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 p-6 space-y-5"
+        className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-[#D4DDE4] dark:border-white/10 p-6 space-y-5"
       >
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center shrink-0">
@@ -53,14 +53,14 @@ export function MessageDeleteModal({
           <button
             type="button"
             onClick={onDeleteForMe}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] hover:bg-black/10 dark:hover:bg-white/10 text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium transition-colors text-center"
+            className="w-full py-2.5 px-4 rounded-xl bg-[#ECF1F4] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 hover:bg-[#DFE7EC] dark:hover:bg-white/10 text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium transition-colors text-center"
           >
             Delete for me
           </button>
           <button
             type="button"
             onClick={onCancel}
-            className="w-full py-2.5 px-4 rounded-xl text-[#008069] dark:text-[#25D366] hover:bg-[#00A884]/10 text-sm font-medium transition-colors text-center"
+            className="w-full py-2.5 px-4 rounded-xl border border-[#D4DDE4] dark:border-white/10 text-[#008069] dark:text-[#25D366] hover:bg-[#00A884]/10 text-sm font-medium transition-colors text-center"
           >
             Cancel
           </button>

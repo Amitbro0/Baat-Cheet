@@ -15,7 +15,7 @@
         padding: 0;
         width: 100%;
         height: 100%;
-        background: #000000;
+        background: #050507;
         color: #ffffff;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         overflow: hidden;
@@ -28,18 +28,18 @@
         width: 100%;
         max-width: 440px;
         margin: 0 auto;
-        padding: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)) 16px calc(24px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
+        padding: calc(12px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px))) 16px calc(20px + max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)));
       }
       .status-bar {
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        padding: 8px 4px 0;
+        padding: 4px 2px 0;
       }
       .retry-btn {
-        background: rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.07);
         border: 1px solid rgba(255, 255, 255, 0.14);
-        color: #a5a5a5;
+        color: #9e9ea6;
         font-size: 12px;
         border-radius: 999px;
         padding: 5px 12px;
@@ -47,29 +47,44 @@
       }
       .display-wrap {
         flex: 1;
+        min-height: 84px;
         display: flex;
+        flex-direction: column;
         align-items: flex-end;
         justify-content: flex-end;
-        padding: 0 8px 20px;
+        padding: 0 8px 18px;
+      }
+      #prev-exp {
+        min-height: 20px;
+        font-size: 15px;
+        color: #7e7e88;
+        margin-bottom: 6px;
+        font-variant-numeric: tabular-nums;
       }
       #display {
-        font-size: clamp(44px, 14vw, 72px);
+        font-size: clamp(46px, 14vw, 76px);
         font-weight: 300;
         line-height: 1;
         text-align: right;
         word-break: break-all;
         font-variant-numeric: tabular-nums;
       }
+      .pad-box {
+        border-radius: 28px;
+        background: rgba(255, 255, 255, 0.025);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        padding: 12px;
+      }
       .grid {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
-        gap: 12px;
+        gap: 10px;
       }
       button.key {
         border: none;
         border-radius: 9999px;
-        height: clamp(56px, 9.6dvh, 78px);
-        font-size: clamp(24px, 6.5vw, 32px);
+        height: clamp(56px, 9.2dvh, 80px);
+        font-size: clamp(24px, 6.4vw, 32px);
         font-weight: 400;
         cursor: pointer;
         display: flex;
@@ -78,12 +93,28 @@
         transition: transform 0.08s ease, filter 0.08s ease;
       }
       button.key:active {
-        transform: scale(0.95);
+        transform: scale(0.94);
         filter: brightness(1.18);
       }
-      .fn { background: #a5a5a5; color: #000000; font-weight: 500; }
-      .op { background: #ff9f0a; color: #ffffff; }
-      .num { background: #333333; color: #ffffff; }
+      .fn {
+        background: #9e9ea6;
+        color: #0b0b0d;
+        font-size: clamp(20px, 5.4vw, 26px);
+        font-weight: 600;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      }
+      .op {
+        background: linear-gradient(180deg, #ffa926 0%, #f08c00 100%);
+        color: #ffffff;
+        font-weight: 500;
+        box-shadow: 0 6px 16px rgba(255, 159, 10, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      }
+      .num {
+        background: #242428;
+        color: #ffffff;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+      }
       .zero { grid-column: span 2; justify-content: flex-start; padding-left: 28px; }
     </style>
   </head>
@@ -93,32 +124,35 @@
         <button id="retry" class="retry-btn" type="button">Offline · Retry</button>
       </div>
       <div class="display-wrap">
+        <div id="prev-exp"></div>
         <div id="display">0</div>
       </div>
-      <div class="grid">
-        <button class="key fn" type="button" data-act="clear" id="clear-btn">AC</button>
-        <button class="key fn" type="button" data-act="back">⌫</button>
-        <button class="key fn" type="button" data-act="pct">%</button>
-        <button class="key op" type="button" data-val="/">÷</button>
+      <div class="pad-box">
+        <div class="grid">
+          <button class="key fn" type="button" data-act="clear" id="clear-btn">AC</button>
+          <button class="key fn" type="button" data-act="back">⌫</button>
+          <button class="key fn" type="button" data-act="pct">%</button>
+          <button class="key op" type="button" data-val="/">÷</button>
 
-        <button class="key num" type="button" data-val="7">7</button>
-        <button class="key num" type="button" data-val="8">8</button>
-        <button class="key num" type="button" data-val="9">9</button>
-        <button class="key op" type="button" data-val="*">×</button>
+          <button class="key num" type="button" data-val="7">7</button>
+          <button class="key num" type="button" data-val="8">8</button>
+          <button class="key num" type="button" data-val="9">9</button>
+          <button class="key op" type="button" data-val="*">×</button>
 
-        <button class="key num" type="button" data-val="4">4</button>
-        <button class="key num" type="button" data-val="5">5</button>
-        <button class="key num" type="button" data-val="6">6</button>
-        <button class="key op" type="button" data-val="-">−</button>
+          <button class="key num" type="button" data-val="4">4</button>
+          <button class="key num" type="button" data-val="5">5</button>
+          <button class="key num" type="button" data-val="6">6</button>
+          <button class="key op" type="button" data-val="-">−</button>
 
-        <button class="key num" type="button" data-val="1">1</button>
-        <button class="key num" type="button" data-val="2">2</button>
-        <button class="key num" type="button" data-val="3">3</button>
-        <button class="key op" type="button" data-val="+">+</button>
+          <button class="key num" type="button" data-val="1">1</button>
+          <button class="key num" type="button" data-val="2">2</button>
+          <button class="key num" type="button" data-val="3">3</button>
+          <button class="key op" type="button" data-val="+">+</button>
 
-        <button class="key num zero" type="button" data-val="0">0</button>
-        <button class="key num" type="button" data-val=".">.</button>
-        <button class="key op" type="button" data-act="eq">=</button>
+          <button class="key num zero" type="button" data-val="0">0</button>
+          <button class="key num" type="button" data-val=".">.</button>
+          <button class="key op" type="button" data-act="eq">=</button>
+        </div>
       </div>
     </div>
     <script>
@@ -127,7 +161,12 @@
         var justEval = false;
         var ops = ['+', '-', '*', '/'];
         var display = document.getElementById('display');
+        var prevExpEl = document.getElementById('prev-exp');
         var clearBtn = document.getElementById('clear-btn');
+
+        function fmt(s) {
+          return (s || '0').replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+        }
 
         function render(err) {
           clearBtn.textContent = exp ? 'C' : 'AC';
@@ -135,16 +174,16 @@
             display.textContent = 'Error';
             return;
           }
-          display.textContent = (exp || '0')
-            .replace(/\*/g, '×')
-            .replace(/\//g, '÷')
-            .replace(/-/g, '−');
+          display.textContent = fmt(exp);
         }
 
         function input(val) {
           var isOp = ops.indexOf(val) !== -1;
           if (justEval) {
-            if (!isOp) exp = '';
+            if (!isOp) {
+              exp = '';
+              prevExpEl.textContent = '';
+            }
             justEval = false;
           }
           var last = exp.slice(-1);
@@ -175,10 +214,12 @@
             safe = safe.replace(/(^|[+\-*/( ])0+(?=\d)/g, '$1');
             var res = Function('"use strict"; return (' + safe + ')')();
             if (typeof res !== 'number' || !isFinite(res)) throw new Error('nan');
+            prevExpEl.textContent = fmt(exp) + ' =';
             exp = String(Number(res.toFixed(10)));
             justEval = true;
             render(false);
           } catch (e) {
+            prevExpEl.textContent = fmt(exp) + ' =';
             exp = '';
             justEval = true;
             render(true);
@@ -192,11 +233,13 @@
             if (val) return input(val);
             if (act === 'clear') {
               exp = '';
+              prevExpEl.textContent = '';
               justEval = false;
               render(false);
             } else if (act === 'back') {
               if (justEval) {
                 exp = '';
+                prevExpEl.textContent = '';
                 justEval = false;
               } else {
                 exp = exp.slice(0, -1);

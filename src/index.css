@@ -6,6 +6,10 @@
     --font-display: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'Inter', 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+    --safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+    --safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
   }
 
   html,
@@ -131,11 +135,41 @@
 }
 
 .safe-pt {
-  padding-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  padding-top: var(--safe-top);
 }
 
 .safe-pb {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  padding-bottom: var(--safe-bottom);
+}
+
+.header-safe {
+  padding-top: calc(0.625rem + var(--safe-top));
+  padding-bottom: 0.625rem;
+}
+
+.footer-safe {
+  padding-bottom: calc(0.5rem + var(--safe-bottom));
+}
+
+.top-pill-safe {
+  top: calc(0.5rem + var(--safe-top));
+}
+
+.fab-safe-bottom {
+  bottom: calc(4.75rem + var(--safe-bottom));
+}
+
+.toast-safe-bottom {
+  bottom: calc(4.75rem + var(--safe-bottom));
+}
+
+@media (min-width: 768px) {
+  .fab-safe-bottom {
+    bottom: 1.25rem;
+  }
+  .toast-safe-bottom {
+    bottom: 1.5rem;
+  }
 }
 
 @keyframes shimmerFoil {

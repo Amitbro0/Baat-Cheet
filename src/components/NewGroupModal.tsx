@@ -31,8 +31,8 @@ export function NewGroupModal({ contacts, onClose, onCreateGroup }: NewGroupModa
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-black/5 dark:border-white/10 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-4 safe-pt safe-pb">
+      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] shadow-2xl border border-[#D4DDE4] dark:border-white/10 overflow-hidden max-h-[calc(100dvh-2rem)] flex flex-col">
         <div className="bg-[#008069] dark:bg-[#202C33] text-white px-5 py-4 flex items-center justify-between border-b border-black/10 dark:border-white/10">
           <div className="flex items-center gap-2.5">
             <Users className="w-5 h-5" />
@@ -63,7 +63,7 @@ export function NewGroupModal({ contacts, onClose, onCreateGroup }: NewGroupModa
               placeholder="e.g. Family, Weekend Trip, Project Team"
               maxLength={50}
               autoFocus
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F2F5F7] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-sm focus:outline-none focus:ring-2 focus:ring-[#00A884]"
             />
           </div>
 
@@ -130,7 +130,7 @@ export function NewGroupModal({ contacts, onClose, onCreateGroup }: NewGroupModa
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-sm font-medium text-[#54656F] dark:text-[#AEBAC1] hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942]"
+              className="px-4 py-2 rounded-xl text-sm font-medium bg-[#ECF1F4] dark:bg-[#2A3942] border border-[#D4DDE4] dark:border-white/10 text-[#3B4A54] dark:text-[#AEBAC1] hover:bg-[#E1E8EE] dark:hover:bg-[#32434E]"
             >
               Cancel
             </button>
