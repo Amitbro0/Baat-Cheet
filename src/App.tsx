@@ -1807,21 +1807,39 @@ export default function App() {
     let cancelled = false;
     async function checkNeededPermissions() {
       let needSetup = false;
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      const notifState =
+        typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+      setNotifPermission(notifState);
+      if (notifState === 'default') {
         needSetup = true;
       }
       let mediaNeedsPrompt = !mediaPermPrompted;
+      let camStatus: PermissionStatus | null = null;
+      let micStatus: PermissionStatus | null = null;
+      let notifStatus: PermissionStatus | null = null;
+
       if (navigator.permissions?.query) {
         try {
-          const [cam, mic] = await Promise.all([
+          const [cam, mic, notif] = await Promise.all([
             navigator.permissions.query({ name: 'camera' as PermissionName }).catch(() => null),
             navigator.permissions.query({ name: 'microphone' as PermissionName }).catch(() => null),
+            navigator.permissions.query({ name: 'notifications' as PermissionName }).catch(() => null),
           ]);
+          camStatus = cam;
+          micStatus = mic;
+          notifStatus = notif;
+
+          if (mic?.state) setMicPerm(mic.state as UserPermissionSnapshot['microphone']);
+          if (cam?.state) setCamPerm(cam.state as UserPermissionSnapshot['camera']);
+
           if (cam?.state === 'granted' && mic?.state === 'granted') {
             mediaNeedsPrompt = false;
             setMediaPermPrompted(true);
+          } else if (cam?.state === 'denied' && mic?.state === 'denied') {
+            // Already answered in browser — do not nag unless user initiates a call
+            mediaNeedsPrompt = false;
           } else if (cam?.state === 'prompt' || mic?.state === 'prompt') {
-            mediaNeedsPrompt = true;
+            mediaNeedsPrompt = !mediaPermPrompted;
           }
         } catch {
           // Ignore Permissions API errors
@@ -1829,22 +1847,71 @@ export default function App() {
       }
       if (mediaNeedsPrompt) needSetup = true;
       if (cancelled) return;
-      if (needSetup && !pushDismissed) {
-        setShowPermissionsSetup(true);
-      } else if (!needSetup) {
+
+      if (!needSetup) {
         setShowPermissionsSetup(false);
+        setCallPermModal(null);
+        setAdminPermPromptMsg(null);
         try {
           localStorage.setItem('baatcheet_permissions_v1', '1');
         } catch {
           // Ignore
         }
+        if (notifState === 'granted' && vapidPublicKey) {
+          void subscribePushDevice(vapidPublicKey).then(() => reportPermissionsToServer());
+        }
+      } else if (!pushDismissed && !mediaPermPrompted) {
+        setShowPermissionsSetup(true);
       }
+
+      const handlePermChange = () => {
+        if (cancelled) return;
+        void checkNeededPermissions();
+        void reportPermissionsToServer();
+      };
+      camStatus?.addEventListener('change', handlePermChange);
+      micStatus?.addEventListener('change', handlePermChange);
+      notifStatus?.addEventListener('change', handlePermChange);
     }
+
     void checkNeededPermissions();
+    const onFocusRefresh = () => {
+      if (!cancelled) void checkNeededPermissions();
+    };
+    window.addEventListener('focus', onFocusRefresh);
+    document.addEventListener('visibilitychange', onFocusRefresh);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', onFocusRefresh);
+      document.removeEventListener('visibilitychange', onFocusRefresh);
     };
-  }, [currentUser, mediaPermPrompted, pushDismissed]);
+  }, [currentUser, mediaPermPrompted, pushDismissed, vapidPublicKey, subscribePushDevice, reportPermissionsToServer]);
+
+  // Auto-dismiss Quick Setup popup so user is never blocked while chatting
+  useEffect(() => {
+    if (!showPermissionsSetup || requestingPermissions) return;
+    const ms = adminPermPromptMsg ? 16000 : 10000;
+    const timer = window.setTimeout(() => {
+      setShowPermissionsSetup(false);
+      setAdminPermPromptMsg(null);
+      setPushDismissed(true);
+      try {
+        localStorage.setItem('baatcheet_permissions_v1', '1');
+      } catch {
+        // Ignore
+      }
+    }, ms);
+    return () => clearTimeout(timer);
+  }, [showPermissionsSetup, requestingPermissions, adminPermPromptMsg]);
+
+  // Auto-dismiss secondary notification toast pill after 8s
+  useEffect(() => {
+    if (showPermissionsSetup || notifPermission !== 'default' || pushDismissed) return;
+    const timer = window.setTimeout(() => {
+      setPushDismissed(true);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [showPermissionsSetup, notifPermission, pushDismissed]);
 
   const handleEnablePushNotifications = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -1964,12 +2031,6 @@ export default function App() {
         pushSubscribed: latestPush,
       });
 
-      // Keep modal open with How-To steps if browser settings blocked Mic/Cam completely so user knows how to fix it
-      if (latestMic === 'denied' || latestCam === 'denied' || latestNotif === 'denied') {
-        showToast('Some permissions are blocked in browser settings — follow steps below to enable.');
-        return;
-      }
-
       try {
         localStorage.setItem('baatcheet_permissions_v1', '1');
       } catch {
@@ -1978,7 +2039,13 @@ export default function App() {
       setAdminPermPromptMsg(null);
       setShowPermissionsSetup(false);
       setPushDismissed(true);
-      showToast('All set! Camera, Mic & Bell alerts ready.');
+      if (latestMic === 'granted' && latestNotif === 'granted') {
+        showToast('All set! Camera, Mic & Bell alerts ready.');
+      } else if (latestMic === 'denied' || latestCam === 'denied') {
+        showToast('Setup closed — allow Mic/Camera from browser 🔒 icon anytime for calls.');
+      } else {
+        showToast('Setup updated! Enjoy chatting.');
+      }
     } finally {
       setRequestingPermissions(false);
     }
@@ -2876,32 +2943,50 @@ export default function App() {
         </div>
       )}
       {showPermissionsSetup && (
-        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-4 sm:p-5 animate-slide-up max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center gap-2.5 mb-2">
-              <div className="w-9 h-9 rounded-full bg-[#00A884]/15 text-[#00A884] flex items-center justify-center text-lg shrink-0">
+        <div className="fixed inset-x-0 bottom-16 sm:bottom-5 z-50 flex justify-center px-3 pointer-events-none animate-slide-up">
+          <div className="pointer-events-auto relative w-full max-w-sm rounded-2xl bg-white/98 dark:bg-[#1F2C34]/98 backdrop-blur-md shadow-2xl border border-black/10 dark:border-white/10 p-4">
+            <button
+              type="button"
+              onClick={() => {
+                setAdminPermPromptMsg(null);
+                setShowPermissionsSetup(false);
+                setPushDismissed(true);
+                try {
+                  localStorage.setItem('baatcheet_permissions_v1', '1');
+                } catch {
+                  // Ignore
+                }
+              }}
+              aria-label="Close setup popup"
+              title="Close"
+              className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-[#667781] dark:text-[#AEBAC1] flex items-center justify-center text-sm font-bold transition-colors"
+            >
+              ✕
+            </button>
+            <div className="flex items-center gap-2.5 mb-2 pr-7">
+              <div className="w-8 h-8 rounded-full bg-[#00A884]/15 text-[#00A884] flex items-center justify-center text-base shrink-0">
                 🔔
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
                   {adminPermPromptMsg ? 'Permissions Needed for Calls' : 'Quick Setup — Ready to Chat & Call'}
                 </h3>
-                <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
-                  One-tap setup for smooth calls &amp; alerts
+                <p className="text-[10.5px] text-[#667781] dark:text-[#8696A0]">
+                  One-tap allow · auto-closes while you chat
                 </p>
               </div>
             </div>
 
-            <p className="text-xs text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed mb-3">
+            <p className="text-xs text-[#3B4A54] dark:text-[#D1D7DB] leading-relaxed mb-2.5">
               {adminPermPromptMsg
                 ? adminPermPromptMsg
                 : mediaPermPrompted && notifPermission === 'default'
                 ? 'Camera & Microphone ready! Tap once below to allow Notifications & Bell alerts.'
-                : 'Allow Camera, Microphone & Notifications once so voice/video calls, voice notes, and Bell alerts work instantly.'}
+                : 'Allow Camera, Microphone & Notifications once so calls & Bell alerts work smoothly.'}
             </p>
 
             {/* Live Permission Status Pills */}
-            <div className="grid grid-cols-3 gap-1.5 mb-3 text-[11px] font-semibold">
+            <div className="grid grid-cols-3 gap-1.5 mb-2.5 text-[10.5px] font-semibold">
               {[
                 { label: '🎤 Mic', state: micPerm },
                 { label: '📷 Camera', state: camPerm },
@@ -2909,7 +2994,7 @@ export default function App() {
               ].map((item) => (
                 <div
                   key={item.label}
-                  className={`px-2 py-1.5 rounded-xl text-center border ${
+                  className={`px-2 py-1 rounded-xl text-center border ${
                     item.state === 'granted'
                       ? 'bg-[#00A884]/15 border-[#00A884]/35 text-[#008069] dark:text-[#25D366]'
                       : item.state === 'denied'
@@ -2918,7 +3003,7 @@ export default function App() {
                   }`}
                 >
                   <div>{item.label}</div>
-                  <div className="text-[9.5px] opacity-85 mt-0.5">
+                  <div className="text-[9px] opacity-85">
                     {item.state === 'granted' ? 'Allowed ✓' : item.state === 'denied' ? 'Blocked' : 'Tap Allow'}
                   </div>
                 </div>
@@ -2926,45 +3011,47 @@ export default function App() {
             </div>
 
             {(micPerm === 'denied' || camPerm === 'denied' || notifPermission === 'denied') && (
-              <div className="mb-3 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-[#3B4A54] dark:text-[#D1D7DB] space-y-1">
+              <div className="mb-2.5 p-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-[#3B4A54] dark:text-[#D1D7DB] space-y-0.5">
                 <p className="font-semibold text-amber-700 dark:text-amber-300">
-                  How to turn ON blocked permissions:
+                  Browser Lock 🔒 → Permissions → Allow Mic, Cam &amp; Notifications
                 </p>
-                <p>1. Tap the 🔒 Lock / Tune icon at the top-left of the browser address bar.</p>
-                <p>2. Open <strong>Permissions</strong> (or Site Settings) and turn ON Microphone, Camera &amp; Notifications.</p>
-                <p>3. Tap <strong>Continue &amp; Allow</strong> below to verify.</p>
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={requestingPermissions}
-              onClick={() => void handleGrantAllPermissions()}
-              className="w-full py-2.5 rounded-xl bg-[#00A884] hover:bg-[#029070] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
-            >
-              {requestingPermissions
-                ? 'Setting up...'
-                : mediaPermPrompted && notifPermission === 'default'
-                ? 'Allow Notifications 🔔'
-                : micPerm === 'denied' || camPerm === 'denied'
-                ? 'Check Again & Allow'
-                : 'Continue & Allow'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={requestingPermissions}
+                onClick={() => void handleGrantAllPermissions()}
+                className="flex-1 py-2 rounded-xl bg-[#00A884] hover:bg-[#029070] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors"
+              >
+                {requestingPermissions
+                  ? 'Setting up...'
+                  : mediaPermPrompted && notifPermission === 'default'
+                  ? 'Allow Notifications 🔔'
+                  : 'Continue & Allow'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminPermPromptMsg(null);
+                  setShowPermissionsSetup(false);
+                  setPushDismissed(true);
+                  try {
+                    localStorage.setItem('baatcheet_permissions_v1', '1');
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white transition-colors"
+              >
+                Close
+              </button>
+            </div>
 
-            <p className="mt-2.5 text-[9.5px] leading-tight text-center text-[#667781] dark:text-[#8696A0]">
-              By tapping Continue, you agree to BaatCheet&apos;s Terms &amp; Conditions: permissions are used solely for real-time messaging, voice/video calls, media sharing, and push ring alerts.
+            <p className="mt-2 text-[9px] leading-tight text-center text-[#667781] dark:text-[#8696A0]">
+              By continuing, you agree to BaatCheet&apos;s Terms &amp; Conditions: permissions are used solely for live chats, calls &amp; alerts.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setAdminPermPromptMsg(null);
-                setShowPermissionsSetup(false);
-                setPushDismissed(true);
-              }}
-              className="mt-1.5 w-full text-[10px] text-[#667781] hover:text-[#111B21] dark:hover:text-white py-1"
-            >
-              Skip for now
-            </button>
           </div>
         </div>
       )}
@@ -3303,9 +3390,23 @@ export default function App() {
       {showMediaCheck && <MediaCheckModal onClose={() => setShowMediaCheck(false)} />}
 
       {callPermModal && (
-        <div className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-5 space-y-3.5 animate-slide-up">
-            <div>
+        <div
+          onClick={() => setCallPermModal(null)}
+          className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-sm rounded-2xl bg-white dark:bg-[#1F2C34] shadow-2xl border border-black/10 dark:border-white/10 p-5 space-y-3.5 animate-slide-up"
+          >
+            <button
+              type="button"
+              onClick={() => setCallPermModal(null)}
+              aria-label="Close"
+              className="absolute top-3 right-3 w-7 h-7 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-[#667781] dark:text-[#AEBAC1] flex items-center justify-center text-sm font-bold"
+            >
+              ✕
+            </button>
+            <div className="pr-7">
               <h3 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
                 {callPermModal.missingMic ? 'Microphone Permission Required' : 'Camera Permission Needed'}
               </h3>
